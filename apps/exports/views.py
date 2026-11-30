@@ -64,7 +64,7 @@ def export_csv_palmares(request, year_pk, class_pk):
     response.write('\ufeff')  # BOM pour Excel
 
     writer = csv.writer(response, delimiter=';')
-    writer.writerow(['Rang', 'Nom complet', 'Classe', 'Section', 'Année', 'Pourcentage', 'Statut', 'Vérifié'])
+    writer.writerow(['Rang', 'Nom complet', 'Classe', 'Section', 'Année', 'Pourcentage', 'Statut', 'Vérifié', 'Matricule'])
 
     for rank, grade in ranked_grades(class_grades(year, classroom)):
         pct_str, statut = _status_columns(grade)
@@ -77,6 +77,7 @@ def export_csv_palmares(request, year_pk, class_pk):
             pct_str,
             statut,
             'Oui' if grade.is_verified else 'Non',
+            grade.student.matricule or '',
         ])
 
     return response
@@ -100,7 +101,10 @@ def export_csv_students(request):
     def _stream():
         writer = csv.writer(_Echo(), delimiter=';')
         yield '\ufeff'  # BOM pour Excel
-        yield writer.writerow(['Nom complet', 'Classe', 'Section', 'Année', 'Pourcentage', 'Statut', 'Vérifié'])
+        yield writer.writerow([
+            'Nom complet', 'Classe', 'Section', 'Année', 'Pourcentage',
+            'Statut', 'Vérifié', 'Matricule', 'Niveau',
+        ])
         for grade in grades.iterator(chunk_size=2000):
             pct_str, statut = _status_columns(grade)
             yield writer.writerow([
@@ -111,6 +115,8 @@ def export_csv_students(request):
                 pct_str,
                 statut,
                 'Oui' if grade.is_verified else 'Non',
+                grade.student.matricule or '',
+                grade.canonical_level if grade.canonical_level is not None else '',
             ])
 
     response = StreamingHttpResponse(_stream(), content_type='text/csv; charset=utf-8')

@@ -37,6 +37,7 @@
         <thead>
             <tr>
                 <th style="width:40px">#</th>
+                <th style="width:105px">Matricule</th>
                 <th>Nom complet</th>
                 <th>Pourcentage</th>
                 <th>Statut</th>
@@ -46,6 +47,7 @@
             {% for rank, grade in rows %}
             <tr>
                 <td style="color:#94a3b8">{{ rank|default_if_none:"—" }}</td>
+                <td style="font-family:monospace; color:#475569">{{ grade.student.matricule|default:"—" }}</td>
                 <td><strong>{{ grade.student.full_name }}</strong></td>
                 <td style="font-family:monospace">{% if grade.percentage is None %}—{% else %}{{ grade.percentage }}%{% endif %}</td>
                 <td>

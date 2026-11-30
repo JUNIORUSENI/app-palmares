@@ -20,7 +20,10 @@
 </head>
 <body>
     <h1>Relevé de résultats</h1>
-    <p class="meta">Élève : <strong>{{ student.full_name }}</strong></p>
+    <p class="meta">
+        Élève : <strong>{{ student.full_name }}</strong>
+        {% if student.matricule %} · Matricule : <strong style="font-family:monospace">{{ student.matricule }}</strong>{% endif %}
+    </p>
 
     <table>
         <thead>

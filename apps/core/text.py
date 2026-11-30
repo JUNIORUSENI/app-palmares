@@ -11,6 +11,8 @@ _CONTROL_CHARS = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
 _YEAR_LABEL = re.compile(r'^(\d{4})\s*[-\u2010-\u2015/]\s*(\d{4})$')
 _APOSTROPHES = re.compile(r"['\u2019\u2018`\u00b4]")
 _HYPHENS = re.compile(r'[-\u2010-\u2015]')
+_NON_ALNUM_SPACE = re.compile(r'[^A-Z0-9\s]')
+_DOUBLE_LETTER = re.compile(r'([A-Z])\1+')
 
 # Un tableur peut interpréter ces débuts de cellule comme une formule (injection CSV)
 _FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
@@ -45,6 +47,52 @@ def name_key(value):
     text = _APOSTROPHES.sub('', text)
     text = _HYPHENS.sub(' ', text)
     return _WHITESPACE.sub(' ', text).strip().upper()
+
+
+def _phonetic_token(token):
+    """Réduit un mot à sa signature phonétique (adaptée aux noms francophones et congolais)."""
+    t = _NON_ALNUM_SPACE.sub('', token)
+    if not t:
+        return ''
+    # Digrammes et trigrammes fréquents (français + langues bantoues / RDC)
+    for src, dst in (
+        ('TCH', 'X'),
+        ('TSH', 'X'),
+        ('SCH', 'X'),
+        ('CH', 'X'),
+        ('SH', 'X'),
+        ('PH', 'F'),
+        ('QU', 'K'),
+        ('CK', 'K'),
+        ('DJ', 'J'),
+        ('EAU', 'O'),
+        ('AU', 'O'),
+        ('AI', 'E'),
+        ('EI', 'E'),
+        ('OU', 'U'),
+        ('OE', 'E'),
+        ('Y', 'I'),
+        ('W', 'U'),
+    ):
+        t = t.replace(src, dst)
+    # C doux / dur, G doux / dur, Z/S intervocalique simplifié
+    t = re.sub(r'C([EI])', r'S\1', t)
+    t = t.replace('C', 'K').replace('Q', 'K')
+    t = re.sub(r'G([EI])', r'J\1', t)
+    # H muet (les digrammes CH/SH/PH/TSH/TCH ont déjà été convertis)
+    t = t.replace('H', '')
+    # Réduction des lettres doublées (KABASSELE -> KABASELE, PHILLIPE -> FILIPE)
+    t = _DOUBLE_LETTER.sub(r'\1', t)
+    return t
+
+
+def phonetic_key(value):
+    """Clé phonétique triée par tokens (insensible à l'ordre des noms/prénoms)."""
+    base = name_key(value)
+    if not base:
+        return ''
+    tokens = sorted(filter(None, (_phonetic_token(tok) for tok in base.split())))
+    return ' '.join(tokens)
 
 
 def csv_safe(value):

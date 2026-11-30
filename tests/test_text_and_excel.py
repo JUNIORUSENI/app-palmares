@@ -97,7 +97,7 @@ def test_validate_row_cleans_values():
     assert not errors
     assert cleaned == {
         'full_name': 'JEAN DUPONT', 'percentage': Decimal('75.00'), 'classroom_name': '7 EB A',
-        'section': 'SECONDAIRE', 'year_label': '2024-2025',
+        'section': 'SECONDAIRE', 'year_label': '2024-2025', 'matricule': '',
     }
 
 

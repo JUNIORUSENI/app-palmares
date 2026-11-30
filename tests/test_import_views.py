@@ -51,7 +51,9 @@ def test_anonymous_users_are_sent_to_login(client):
 def test_upload_stores_the_file_under_an_unguessable_name(analyzed):
     sf = analyzed()
     assert sf.original_filename == 'f0.xlsx'
-    assert sf.file.name.startswith('imports/') and 'f0.xlsx' not in sf.file.name and sf.file.name.endswith('.xlsx')
+    stored_basename = sf.file.name.rsplit('/', 1)[-1]
+    assert sf.file.name.startswith('imports/') and stored_basename != 'f0.xlsx' and sf.file.name.endswith('.xlsx')
+    assert len(stored_basename) == 32 + len('.xlsx')
     assert sf.status == SourceFile.STATUS_PENDING and sf.is_analyzed
 
 

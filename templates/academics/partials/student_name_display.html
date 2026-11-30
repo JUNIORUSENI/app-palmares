@@ -18,7 +18,7 @@
     {% endif %}
     {% if duplicate_student %}
     <div class="mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
-        <span>Un autre élève porte déjà un nom identique : <strong>{{ duplicate_student.full_name }}</strong>.</span>
+        <span>Un autre élève porte déjà un nom identique : <strong>{{ duplicate_student.full_name }}</strong>{% if duplicate_student.matricule %} (<span class="font-mono">{{ duplicate_student.matricule }}</span>){% endif %}.</span>
         <a href="{% url 'academics:student_merge_workbench' %}?a={{ student.pk }}&b={{ duplicate_student.pk }}"
            class="font-semibold text-amber-900 underline hover:text-blue-700">
             Comparer &amp; fusionner →

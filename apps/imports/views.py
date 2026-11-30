@@ -17,7 +17,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from apps.accounts.mixins import editor_required
 from apps.audit.utils import log_action
 from apps.core.pagination import paginate
-from .excel import EXPECTED_COLUMNS, looks_like_excel
+from .excel import EXPECTED_COLUMNS, OPTIONAL_COLUMNS, looks_like_excel
 from .models import STALE_AFTER, SourceFile
 from .services import rollback_import
 from .tasks import task_dry_run, task_import
@@ -166,17 +166,17 @@ def download_template(request):
 
     header_fill = PatternFill(start_color='1E40AF', end_color='1E40AF', fill_type='solid')
     header_font = Font(bold=True, color='FFFFFF', size=11)
-    ws.append(list(EXPECTED_COLUMNS))
+    ws.append([*EXPECTED_COLUMNS, *OPTIONAL_COLUMNS])
     for cell in ws[1]:
         cell.fill = header_fill
         cell.font = header_font
         cell.alignment = Alignment(horizontal='center', vertical='center')
 
-    ws.append(['KABILA JOSEPH', 78.5, '7 EB A', 'SECONDAIRE', '2024-2025'])
-    ws.append(['MUKENDI MARIE', 64, '7 EB A', 'SECONDAIRE', '2024-2025'])
+    ws.append(['KABILA JOSEPH', 78.5, '7 EB A', 'SECONDAIRE', '2024-2025', ''])
+    ws.append(['MUKENDI MARIE', 64, '7 EB A', 'SECONDAIRE', '2024-2025', ''])
 
-    widths = [28, 15, 16, 18, 16]
-    for col_letter, width in zip(('A', 'B', 'C', 'D', 'E'), widths):
+    widths = [28, 15, 16, 18, 16, 18]
+    for col_letter, width in zip(('A', 'B', 'C', 'D', 'E', 'F'), widths):
         ws.column_dimensions[col_letter].width = width
 
     buf = io.BytesIO()

@@ -4,7 +4,9 @@
     <div class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50 transition-colors">
         <div class="min-w-0">
             <p class="truncate text-sm font-medium text-slate-900">{{ student.full_name }}</p>
-            <p class="text-xs text-slate-400">{{ student.grade_count }} résultat{{ student.grade_count|pluralize }}</p>
+            <p class="text-xs text-slate-400">
+                {% if student.matricule %}<span class="font-mono text-slate-500">{{ student.matricule }}</span> · {% endif %}{{ student.grade_count }} résultat{{ student.grade_count|pluralize }}
+            </p>
         </div>
         <form method="post" action="{% url 'academics:grade_reassign' grade.pk %}">
             {% csrf_token %}

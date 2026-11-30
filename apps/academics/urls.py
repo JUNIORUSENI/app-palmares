@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path, re_path
 from . import views
 
 app_name = 'academics'
@@ -9,6 +9,8 @@ urlpatterns = [
     path('students/merge/', views.student_merge_workbench, name='student_merge_workbench'),
     path('students/merge/search/', views.student_merge_search, name='student_merge_search'),
     path('students/duplicates/', views.student_duplicates, name='student_duplicates'),
+    path('students/duplicates/review/<int:pk>/reject/', views.identity_review_reject, name='identity_review_reject'),
+    re_path(r'^students/(?P<matricule>\d{4}-\d{5,}-\d)/$', views.student_by_matricule, name='student_by_matricule'),
     path('students/<int:pk>/', views.student_detail, name='student_detail'),
     path('students/<int:pk>/merge/', views.student_merge, name='student_merge'),
     path('students/<int:pk>/grades/add/', views.grade_create, name='grade_create'),

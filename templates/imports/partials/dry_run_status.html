@@ -150,6 +150,23 @@
     </div>
     {% endif %}
 
+    {% if report.new_students is not None %}
+    <div class="mb-6 rounded-xl border border-slate-200 bg-slate-50/70 px-5 py-3.5 text-xs text-slate-600 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+        <span class="font-semibold text-slate-700">Immatriculation &amp; Appariement :</span>
+        {% if report.matched_by_matricule %}
+        <span><strong class="text-slate-900">{{ report.matched_by_matricule }}</strong> par matricule</span>
+        {% endif %}
+        <span><strong class="text-slate-900">{{ report.matched_exact|default:0 }}</strong> rattaché{{ report.matched_exact|default:0|pluralize }} (nom/alias)</span>
+        {% if report.matched_auto %}
+        <span class="text-blue-700"><strong>{{ report.matched_auto }}</strong> apparié{{ report.matched_auto|pluralize }} automatiquement</span>
+        {% endif %}
+        <span><strong class="text-slate-900">{{ report.new_students }}</strong> nouveau{{ report.new_students|pluralize:"x" }} matricule{{ report.new_students|pluralize }}</span>
+        {% if report.pending_reviews %}
+        <span class="text-indigo-700 font-medium"><strong>{{ report.pending_reviews }}</strong> cas à vérifier dans Doublons</span>
+        {% endif %}
+    </div>
+    {% endif %}
+
     {% if report.warnings %}
     <div class="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4">
         <p class="text-sm font-semibold text-amber-800">À noter</p>

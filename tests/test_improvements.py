@@ -14,7 +14,7 @@ from openpyxl import load_workbook
 from apps.academics.models import AcademicYear, ClassRoom, GradeRecord, Student
 from apps.academics.services import preview_student_merge, search_students
 from apps.audit.models import AuditLog
-from apps.imports.excel import EXPECTED_COLUMNS
+from apps.imports.excel import EXPECTED_COLUMNS, OPTIONAL_COLUMNS
 from apps.imports.models import SourceFile
 from apps.imports.services import rollback_import
 
@@ -324,7 +324,7 @@ def test_download_excel_template_is_valid_workbook(as_user, editor):
     wb = load_workbook(io.BytesIO(res.content))
     ws = wb.active
     headers = [cell.value for cell in ws[1]]
-    assert headers == list(EXPECTED_COLUMNS)
+    assert headers == [*EXPECTED_COLUMNS, *OPTIONAL_COLUMNS]
     assert ws.max_row >= 3
 
 

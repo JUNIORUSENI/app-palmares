@@ -202,15 +202,22 @@ MODEL_LABELS = {
     'SourceFile': 'Import Excel',
     'ClassRoom': 'Classe',
     'AcademicYear': 'Année scolaire',
+    'IdentityReview': 'Appariement',
 }
 
 AUDIT_FIELD_LABELS = {
     'full_name': 'Nom complet',
+    'matricule': 'Matricule',
+    'absorbed_matricule': 'Matricule absorbé',
+    'target_matricule': 'Matricule conservé',
     'percentage': 'Pourcentage',
     'is_verified': 'Vérifié',
     'classroom': 'Classe',
     'academic_year': 'Année scolaire',
     'student': 'Élève',
+    'student_low': 'Élève 1',
+    'student_high': 'Élève 2',
+    'status': 'Statut',
     'from_student': 'Ancien élève',
     'to_student': 'Nouvel élève',
     'merged_into': 'Fusionné vers',
@@ -230,6 +237,11 @@ AUDIT_FIELD_LABELS = {
     'restored': 'Restaurés',
     'kept': 'Conservés',
     'verified_count': 'Résultats vérifiés',
+    'matched_by_matricule': 'Rattachés par matricule',
+    'matched_exact': 'Rattachés par nom exact',
+    'matched_auto': 'Appariés automatiquement',
+    'new_students': 'Nouveaux matricules',
+    'pending_reviews': 'Cas à vérifier',
 }
 
 
@@ -280,6 +292,8 @@ def _audit_summary(log):
         return 'Marqué comme vérifié' if new['is_verified'] else 'Vérification retirée'
     if log.action == 'verify' and 'verified_count' in new:
         return f"{new['verified_count']} résultat(s) vérifié(s)"
+    if log.model_name == 'IdentityReview' and new.get('status') == 'rejected':
+        return "Marqués comme distincts (homonymes)"
     if log.action == 'update' and 'percentage' in new:
         return f"Pourcentage : {_fmt_pct(old.get('percentage'))} → {_fmt_pct(new.get('percentage'))}"
     if log.action == 'update' and 'full_name' in new:

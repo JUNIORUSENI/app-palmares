@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Doublons potentiels — Palmarès{% endblock %}
+{% block title %}Doublons &amp; Appariements — Palmarès{% endblock %}
 
 {% block content %}
 
@@ -9,15 +9,15 @@
     <svg class="h-4 w-4 shrink-0 text-slate-300" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
         <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
     </svg>
-    <span class="font-medium text-slate-900">Doublons potentiels</span>
+    <span class="font-medium text-slate-900">Doublons &amp; Appariements</span>
 </nav>
 
 <!-- Header -->
 <div class="mb-8 flex flex-wrap items-start justify-between gap-3">
     <div>
-        <h1 class="text-2xl font-bold text-slate-900">Doublons potentiels</h1>
+        <h1 class="text-2xl font-bold text-slate-900">Doublons &amp; Appariements</h1>
         <p class="mt-1 text-sm text-slate-500">
-            Profils partageant un nom identique ou très proche. Cliquez sur « Comparer &amp; fusionner » pour vérifier leurs résultats avant toute fusion.
+            Examinez les correspondances détectées automatiquement (zone grise), les homonymes exacts et les noms proches avant toute fusion.
         </p>
     </div>
     <a href="{% url 'academics:student_merge_workbench' %}"
@@ -27,6 +27,83 @@
         </svg>
         Fusionner deux élèves au choix
     </a>
+</div>
+
+<!-- ===== FILE D'APPARIEMENT (ZONE GRISE) ===== -->
+<div class="mb-8 rounded-xl border border-indigo-200 bg-white shadow-sm overflow-hidden">
+    <div class="border-b border-indigo-100 bg-indigo-50/50 px-6 py-4 flex items-center justify-between">
+        <div>
+            <h2 class="text-sm font-semibold text-slate-900">
+                Appariements à vérifier (zone grise)
+                <span class="ml-2 inline-flex items-center rounded-full {% if pending_reviews %}bg-indigo-100 text-indigo-800{% else %}bg-green-100 text-green-700{% endif %} px-2.5 py-0.5 text-xs font-medium">
+                    {{ pending_reviews|length }} cas
+                </span>
+            </h2>
+            <p class="mt-0.5 text-xs text-slate-500">
+                Propositions issues du moteur d'appariement (nom + phonétique + continuité de parcours). Cliquez sur « Distincts » pour mémoriser deux homonymes.
+            </p>
+        </div>
+    </div>
+
+    {% if pending_reviews %}
+    <div class="divide-y divide-slate-100">
+        {% for review in pending_reviews %}
+        <div id="identity-review-{{ review.pk }}" class="px-6 py-4 flex flex-wrap items-center justify-between gap-4 hover:bg-slate-50/70 transition-colors">
+            <div class="space-y-1.5 min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="inline-flex items-center rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-xs font-semibold text-indigo-700">
+                        Score {{ review.score_pct }} %
+                    </span>
+                    {% if review.signals.trajectory_note %}
+                    <span class="text-xs text-slate-600">{{ review.signals.trajectory_note }}</span>
+                    {% endif %}
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <a href="{{ review.student_low.get_absolute_url }}"
+                       class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-800 hover:border-blue-300 hover:text-blue-700">
+                        {% if review.student_low.matricule %}
+                        <span class="font-mono text-[11px] text-slate-400">{{ review.student_low.matricule }}</span>
+                        {% endif %}
+                        <span>{{ review.student_low.full_name }}</span>
+                        <span class="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">{{ review.student_low.grade_count }} rés.</span>
+                    </a>
+                    <span class="text-slate-400 font-semibold">↔</span>
+                    <a href="{{ review.student_high.get_absolute_url }}"
+                       class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-800 hover:border-blue-300 hover:text-blue-700">
+                        {% if review.student_high.matricule %}
+                        <span class="font-mono text-[11px] text-slate-400">{{ review.student_high.matricule }}</span>
+                        {% endif %}
+                        <span>{{ review.student_high.full_name }}</span>
+                        <span class="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">{{ review.student_high.grade_count }} rés.</span>
+                    </a>
+                </div>
+            </div>
+            <div class="flex shrink-0 items-center gap-2">
+                <a href="{% url 'academics:student_merge_workbench' %}?a={{ review.student_low.pk }}&b={{ review.student_high.pk }}"
+                   class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors">
+                    Comparer &amp; fusionner →
+                </a>
+                <form method="post"
+                      action="{% url 'academics:identity_review_reject' review.pk %}"
+                      hx-post="{% url 'academics:identity_review_reject' review.pk %}"
+                      hx-target="#identity-review-{{ review.pk }}"
+                      hx-swap="outerHTML">
+                    {% csrf_token %}
+                    <button type="submit"
+                            class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                            title="Mémoriser comme deux élèves distincts (homonymes)">
+                        Distincts
+                    </button>
+                </form>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="px-6 py-8 text-center text-sm text-green-700 bg-green-50/30">
+        Aucun appariement incertain en attente de validation.
+    </div>
+    {% endif %}
 </div>
 
 <!-- ===== DOUBLONS EXACTS (MÊME CLÉ NORMALISÉE) ===== -->
@@ -39,7 +116,7 @@
                     {{ exact_groups|length }} groupe{{ exact_groups|length|pluralize }}
                 </span>
             </h2>
-            <p class="mt-0.5 text-xs text-slate-400">Élèves ayant exactement le même nom (hors accents, casse, espaces ou tirets).</p>
+            <p class="mt-0.5 text-xs text-slate-400">Élèves ayant exactement le même nom (hors accents, casse, espaces ou tirets). Peut inclure de vrais homonymes.</p>
         </div>
     </div>
 
@@ -51,8 +128,11 @@
                 <p class="text-xs font-semibold uppercase tracking-wider text-amber-700">{{ group.name_key }}</p>
                 <div class="flex flex-wrap items-center gap-2">
                     {% for s in group.students %}
-                    <a href="{% url 'academics:student_detail' s.pk %}"
+                    <a href="{{ s.get_absolute_url }}"
                        class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:border-blue-300 hover:text-blue-700">
+                        {% if s.matricule %}
+                        <span class="font-mono text-[11px] text-slate-400">{{ s.matricule }}</span>
+                        {% endif %}
                         <span>{{ s.full_name }}</span>
                         <span class="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">{{ s.grade_count }} rés.</span>
                     </a>
@@ -84,7 +164,7 @@
                 {{ similar_pairs|length }} paire{{ similar_pairs|length|pluralize }}
             </span>
         </h2>
-        <p class="mt-0.5 text-xs text-slate-400">Détection automatique par similarité orthographique (top 30).</p>
+        <p class="mt-0.5 text-xs text-slate-400">Détection automatique par similarité orthographique (top 30, hors paires déjà marquées distinctes).</p>
     </div>
 
     {% if similar_pairs %}
@@ -102,16 +182,22 @@
             {% for pair in similar_pairs %}
             <tr class="hover:bg-slate-50/70 transition-colors">
                 <td class="px-6 py-3.5">
-                    <a href="{% url 'academics:student_detail' pair.student_a.pk %}" class="font-medium text-slate-900 hover:text-blue-600">
+                    <a href="{{ pair.student_a.get_absolute_url }}" class="font-medium text-slate-900 hover:text-blue-600">
                         {{ pair.student_a.full_name }}
                     </a>
-                    <span class="ml-1.5 text-xs text-slate-400">({{ pair.student_a.grade_count }} rés.)</span>
+                    {% if pair.student_a.matricule %}
+                    <span class="ml-1.5 font-mono text-[11px] text-slate-400">{{ pair.student_a.matricule }}</span>
+                    {% endif %}
+                    <span class="ml-1 text-xs text-slate-400">({{ pair.student_a.grade_count }} rés.)</span>
                 </td>
                 <td class="px-6 py-3.5">
-                    <a href="{% url 'academics:student_detail' pair.student_b.pk %}" class="font-medium text-slate-900 hover:text-blue-600">
+                    <a href="{{ pair.student_b.get_absolute_url }}" class="font-medium text-slate-900 hover:text-blue-600">
                         {{ pair.student_b.full_name }}
                     </a>
-                    <span class="ml-1.5 text-xs text-slate-400">({{ pair.student_b.grade_count }} rés.)</span>
+                    {% if pair.student_b.matricule %}
+                    <span class="ml-1.5 font-mono text-[11px] text-slate-400">{{ pair.student_b.matricule }}</span>
+                    {% endif %}
+                    <span class="ml-1 text-xs text-slate-400">({{ pair.student_b.grade_count }} rés.)</span>
                 </td>
                 <td class="px-6 py-3.5">
                     <span class="inline-flex items-center rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-xs font-medium text-blue-700">

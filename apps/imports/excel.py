@@ -8,12 +8,21 @@ import zipfile
 from collections import namedtuple
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
+from apps.academics.matricule import is_valid_matricule, normalize_matricule
 from apps.core.text import collapse_spaces, name_key, normalize_label, normalize_year_label
 
 logger = logging.getLogger(__name__)
 
 EXPECTED_COLUMNS = ('Nom complet', 'Pourcentage', 'Classe', 'Section', 'Année scolaire')
+OPTIONAL_COLUMNS = ('Matricule',)
 _WANTED = {name_key(column): column for column in EXPECTED_COLUMNS}
+_OPTIONAL_KEYS = {
+    'MATRICULE': 'Matricule',
+    'N MATRICULE': 'Matricule',
+    'NO MATRICULE': 'Matricule',
+    'NUMERO MATRICULE': 'Matricule',
+    'MATRICULE OPTIONNEL': 'Matricule',
+}
 
 MAX_ROWS = 50_000                       # lignes de données par fichier
 MAX_UNCOMPRESSED_BYTES = 300 * 1024 * 1024   # protection contre les « zip bombs »
@@ -136,9 +145,19 @@ def validate_row(cells, fraction_scaled=False):
     if error:
         errors.append(error)
 
+    matricule_cell = cells.get('Matricule', _EMPTY)
+    matricule_raw = collapse_spaces(cell_text(matricule_cell.value))
+    matricule = ''
+    if matricule_raw and matricule_raw.lower() not in _EMPTY_MARKERS:
+        matricule = normalize_matricule(matricule_raw)
+        if not is_valid_matricule(matricule):
+            errors.append(
+                f"Matricule invalide ({matricule_raw!r}) — format attendu YYYY-NNNNN-C avec chiffre de contrôle valide"
+            )
+
     cleaned.update(
         full_name=full_name, classroom_name=classroom, section=section,
-        year_label=year, percentage=percentage,
+        year_label=year, percentage=percentage, matricule=matricule,
     )
     return cleaned, errors
 
@@ -169,7 +188,10 @@ def _collect(name, rows_factory):
     for index, row in enumerate(rows_factory(1, HEADER_SCAN_ROWS, 100)):
         found = {}
         for position, cell in enumerate(row):
-            column = _WANTED.get(name_key(cell_text(cell.value)))
+            hkey = name_key(cell_text(cell.value))
+            column = _WANTED.get(hkey) or _OPTIONAL_KEYS.get(hkey)
+            if not column and hkey.startswith('MATRICULE'):
+                column = 'Matricule'
             if column and column not in found:
                 found[column] = position
         missing = [column for column in EXPECTED_COLUMNS if column not in found]

@@ -5,6 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.postgres.search import TrigramSimilarity
 from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count, Q
+from django.http import Http404, HttpResponse
 from django.shortcuts import render, get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -16,12 +17,14 @@ from apps.audit.utils import log_action
 from apps.core.pagination import paginate
 from apps.core.text import name_key, normalize_label, normalize_year_label, safe_json
 from apps.imports.excel import parse_percentage
-from .models import Student, GradeRecord, AcademicYear, ClassRoom
+from .matricule import looks_like_matricule
+from .models import AcademicYear, ClassRoom, GradeRecord, IdentityReview, Student, StudentAlias
 from .services import (
-    PASS_MARK, MergeError, class_grades, count_exact_duplicate_groups,
+    PASS_MARK, MergeError, class_grades, count_duplicates_attention,
     exact_duplicate_groups, filter_ranked_rows, grade_summary, merge_students,
-    preview_student_merge, ranked_grades, search_students, similar_student_pairs,
-    year_class_tree,
+    pending_identity_reviews, preview_student_merge, ranked_grades,
+    reject_identity_review, resolve_student_by_matricule, search_students,
+    similar_student_pairs, year_class_tree,
 )
 
 PAGE_SIZE = 30          # liste des élèves
@@ -39,16 +42,25 @@ def _hx_toast(response, text, toast_type='success'):
 def _execute_student_merge(request, source, target, on_error_redirect):
     """Exécute la fusion `source` → `target`, journalise et ajoute les messages Django."""
     source_pk, source_name = source.pk, source.full_name
+    source_matricule = source.matricule
     grade_count = source.grades.count()
     try:
-        result = merge_students(source, target)
+        result = merge_students(source, target, user=request.user)
     except MergeError as exc:
         messages.error(request, str(exc))
         return on_error_redirect()
 
     log_action(request.user, 'merge', 'Student', source_pk,
-               old_value={'full_name': source_name, 'grade_count': grade_count},
-               new_value={'merged_into': target.full_name, 'target_id': target.pk, **result},
+               old_value={
+                   'full_name': source_name,
+                   'matricule': source_matricule,
+                   'grade_count': grade_count,
+               },
+               new_value={
+                   'merged_into': target.full_name,
+                   'target_id': target.pk,
+                   **result,
+               },
                object_repr=source_name)
     messages.success(request, f"« {source_name} » fusionné avec « {target.full_name} ».")
     if result['conflicts']:
@@ -57,7 +69,7 @@ def _execute_student_merge(request, source, target, on_error_redirect):
             f"{len(result['conflicts'])} résultat(s) existaient déjà pour la même classe et la même "
             "année : un seul a été conservé (détail dans le journal d'audit)."
         )
-    return redirect('academics:student_detail', pk=target.pk)
+    return redirect(target.get_absolute_url())
 
 
 def _similar_candidates(student, limit=10):
@@ -90,14 +102,12 @@ def student_list(request):
         return render(request, 'academics/partials/student_rows.html', ctx)
 
     if request.user.is_editor:
-        ctx['duplicate_group_count'] = count_exact_duplicate_groups()
+        ctx['duplicate_group_count'] = count_duplicates_attention()
     return render(request, 'academics/student_list.html', ctx)
 
 
-@login_required
-def student_detail(request, pk):
-    student = get_object_or_404(Student, pk=pk)
-    # Table : année la plus récente en premier
+def _render_student_detail(request, student):
+    """Rend la fiche complète d'un élève (partagée entre /students/<matricule>/ et /students/<pk>/)."""
     grades = (
         student.grades
         .select_related('classroom', 'academic_year', 'verified_by')
@@ -114,7 +124,45 @@ def student_detail(request, pk):
         'student': student,
         'grades': paginate(request, grades, GRADES_PAGE_SIZE),
         'summary': summary,
+        'aliases': student.aliases.all(),
+        'absorbed_matricules': student.absorbed_matricules.all(),
     })
+
+
+@login_required
+def student_by_matricule(request, matricule):
+    """URL canonique d'un élève par matricule (/students/2024-00042-7/).
+    Suit automatiquement les redirections d'anciens matricules fusionnés."""
+    student, was_redirected = resolve_student_by_matricule(matricule)
+    if student is None:
+        raise Http404("Aucun élève trouvé pour ce matricule.")
+    if was_redirected:
+        messages.info(
+            request,
+            f"Le matricule {matricule} a été fusionné vers {student.matricule or student.full_name}.",
+        )
+        return redirect(student.get_absolute_url())
+    return _render_student_detail(request, student)
+
+
+@login_required
+def student_detail(request, pk):
+    # PostgreSQL INT4 max = 2_147_483_647 : un matricule compact (ex. 2024000017) dépasse INT4
+    student = Student.objects.filter(pk=pk).first() if pk <= 2_147_483_647 else None
+    if student is None:
+        # Tolère aussi un matricule saisi sans tirets (/students/2024000427/)
+        raw = str(pk)
+        if looks_like_matricule(raw):
+            resolved, was_redirected = resolve_student_by_matricule(raw)
+            if resolved is not None:
+                if was_redirected:
+                    messages.info(
+                        request,
+                        f"Ce matricule a été fusionné vers {resolved.matricule or resolved.full_name}.",
+                    )
+                return redirect(resolved.get_absolute_url())
+        raise Http404("Élève introuvable.")
+    return _render_student_detail(request, student)
 
 
 @editor_required
@@ -148,8 +196,8 @@ def student_create(request):
                     new_value={'full_name': student.full_name},
                     object_repr=student.full_name,
                 )
-                messages.success(request, f"L'élève « {student.full_name} » a été créé.")
-                return redirect('academics:student_detail', pk=student.pk)
+                messages.success(request, f"L'élève « {student.full_name} » ({student.matricule}) a été créé.")
+                return redirect(student.get_absolute_url())
 
     return render(request, 'academics/student_create.html', {
         'full_name': full_name_input,
@@ -240,7 +288,7 @@ def grade_create(request, pk):
                     request,
                     f"Résultat ajouté pour « {student.full_name} » ({classroom}, {year})."
                 )
-                return redirect('academics:student_detail', pk=student.pk)
+                return redirect(student.get_absolute_url())
 
     return render(request, 'academics/grade_create.html', {
         'student': student,
@@ -270,7 +318,7 @@ def grade_reassign(request, pk):
 
         if target.pk == grade.student_id:
             messages.warning(request, "Ce résultat appartient déjà à cet élève.")
-            return redirect('academics:student_detail', pk=target.pk)
+            return redirect(target.get_absolute_url())
 
         with transaction.atomic():
             locked = (
@@ -318,7 +366,7 @@ def grade_reassign(request, pk):
             f"Résultat ({grade.classroom}, {grade.academic_year}) réattribué de "
             f"« {old_student_name} » vers « {target.full_name} »."
         )
-        return redirect('academics:student_detail', pk=target.pk)
+        return redirect(target.get_absolute_url())
 
     return render(request, 'academics/grade_reassign.html', {
         'grade': grade,
@@ -469,13 +517,44 @@ def student_merge_search(request):
 
 @editor_required
 def student_duplicates(request):
-    """Liste proactive des doublons exacts (même name_key) et des paires similaires (pg_trgm)."""
+    """File d'appariement (zone grise), doublons exacts (même name_key) et paires similaires (pg_trgm)."""
+    pending_reviews = pending_identity_reviews(limit=50)
     exact_groups = exact_duplicate_groups(limit=50)
     similar_pairs = similar_student_pairs(min_similarity=0.55, limit=30)
     return render(request, 'academics/student_duplicates.html', {
+        'pending_reviews': pending_reviews,
         'exact_groups': exact_groups,
         'similar_pairs': similar_pairs,
     })
+
+
+@editor_required
+@require_POST
+def identity_review_reject(request, pk):
+    """Marque deux élèves comme distincts (homonymes) pour ne plus les reproposer à la fusion."""
+    review = get_object_or_404(
+        IdentityReview.objects.select_related('student_low', 'student_high'),
+        pk=pk,
+    )
+    reject_identity_review(review, user=request.user)
+    log_action(
+        request.user, 'update', 'IdentityReview', review.pk,
+        old_value={'status': IdentityReview.STATUS_PENDING},
+        new_value={
+            'status': IdentityReview.STATUS_REJECTED,
+            'student_low': review.student_low.full_name,
+            'student_high': review.student_high.full_name,
+        },
+        object_repr=f"{review.student_low.full_name} ≠ {review.student_high.full_name}",
+    )
+    if request.htmx:
+        response = HttpResponse('')
+        return _hx_toast(response, "Profils marqués comme distincts (homonymes mémorisés).", 'info')
+    messages.info(
+        request,
+        f"« {review.student_low.full_name} » et « {review.student_high.full_name} » ont été marqués comme distincts.",
+    )
+    return redirect('academics:student_duplicates')
 
 
 @editor_required
@@ -606,8 +685,15 @@ def student_name_edit(request, pk):
             return _hx_toast(response, err, 'error')
 
         old_name = student.full_name
+        old_key = student.name_key
         student.full_name = new_name
         student.save(update_fields=['full_name'])
+        if old_key and old_key != student.name_key:
+            StudentAlias.objects.get_or_create(
+                student=student,
+                name_key=old_key,
+                defaults={'full_name': old_name, 'source': StudentAlias.SOURCE_RENAME},
+            )
 
         log_action(request.user, 'update', 'Student', student.pk,
                    old_value={'full_name': old_name},

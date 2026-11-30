@@ -4,6 +4,7 @@
         <thead class="bg-slate-50 border-b border-slate-100">
             <tr>
                 <th class="w-12 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">#</th>
+                <th class="w-36 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Matricule</th>
                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Nom complet</th>
                 <th class="w-56 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
                     Pourcentage
@@ -29,9 +30,21 @@
                     </span>
                 </td>
 
+                <!-- Matricule -->
+                <td class="px-4 py-3 whitespace-nowrap">
+                    {% if grade.student.matricule %}
+                    <a href="{{ grade.student.get_absolute_url }}"
+                       class="inline-flex items-center rounded bg-slate-100 px-2 py-0.5 font-mono text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors">
+                        {{ grade.student.matricule }}
+                    </a>
+                    {% else %}
+                    <span class="text-xs text-slate-300">—</span>
+                    {% endif %}
+                </td>
+
                 <!-- Nom (lien vers le détail) -->
                 <td class="px-4 py-3">
-                    <a href="{% url 'academics:student_detail' grade.student.pk %}"
+                    <a href="{{ grade.student.get_absolute_url }}"
                        class="font-medium text-slate-900 hover:text-blue-600 transition-colors">
                         {{ grade.student.full_name }}
                     </a>
@@ -94,7 +107,7 @@
             </tr>
             {% empty %}
             <tr>
-                <td colspan="{% if show_actions and user.is_editor %}6{% else %}5{% endif %}" class="px-4 py-12 text-center text-sm text-slate-400">
+                <td colspan="{% if show_actions and user.is_editor %}7{% else %}6{% endif %}" class="px-4 py-12 text-center text-sm text-slate-400">
                     Aucun résultat ne correspond aux critères sélectionnés.
                 </td>
             </tr>

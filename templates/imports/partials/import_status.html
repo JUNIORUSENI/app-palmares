@@ -95,6 +95,13 @@
         {% if r.blocked %}· <span class="text-amber-600">{{ r.blocked }} ignoré{{ r.blocked|pluralize }} (déjà vérifié{{ r.blocked|pluralize }})</span>{% endif %}
         {% if r.skipped %}· <span class="text-red-600">{{ r.skipped }} ligne{{ r.skipped|pluralize }} en erreur</span>{% endif %}
     </p>
+    {% if r.new_students or r.matched_auto or r.pending_reviews %}
+    <p class="text-xs text-slate-500">
+        {% if r.new_students %}{{ r.new_students }} nouveau{{ r.new_students|pluralize:"x" }} matricule{{ r.new_students|pluralize }}{% endif %}
+        {% if r.matched_auto %}{% if r.new_students %} · {% endif %}{{ r.matched_auto }} apparié{{ r.matched_auto|pluralize }} auto{% endif %}
+        {% if r.pending_reviews %}{% if r.new_students or r.matched_auto %} · {% endif %}<a href="{% url 'academics:student_duplicates' %}" class="font-medium text-indigo-600 underline hover:text-indigo-800">{{ r.pending_reviews }} cas à vérifier dans Doublons</a>{% endif %}
+    </p>
+    {% endif %}
     {% endif %}
     {% endwith %}
     <a href="{% url 'dashboard:home' %}"
