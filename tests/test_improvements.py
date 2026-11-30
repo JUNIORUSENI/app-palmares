@@ -441,3 +441,124 @@ def test_password_change_page_renders_for_authenticated_user(as_user, reader):
     res = as_user(reader).get(reverse('password_change'))
     assert res.status_code == 200
     assert 'Changer le mot de passe' in res.content.decode()
+
+
+# ── Modification de classe (classe entière & résultat individuel) ─
+
+def test_classroom_edit_renames_and_recomputes_canonical_levels(make_grade, as_user, editor, reader):
+    grade = make_grade('KABILA JOSEPH', 75, classroom='CLASSE INCONNUE', section='SECONDAIRE', year='2024-2025')
+    assert grade.canonical_level is None
+    room = grade.classroom
+    url = reverse('academics:classroom_edit', args=[room.pk])
+
+    # Lecteur refusé
+    assert as_user(reader).get(url).status_code == 302
+
+    # Éditeur renomme vers 7 EB A -> niveau canonique recalculé à 7
+    res = as_user(editor).post(url, {
+        'name': '7 EB A',
+        'section': 'SECONDAIRE',
+        'year': str(grade.academic_year_id),
+    })
+    assert res.status_code == 302
+    room.refresh_from_db()
+    grade.refresh_from_db()
+    assert room.name == '7 EB A' and room.section == 'SECONDAIRE'
+    assert grade.canonical_level == 7
+    assert AuditLog.objects.filter(action='update', model_name='ClassRoom', object_id=room.pk).exists()
+
+
+def test_classroom_edit_collision_warns_then_merges_on_confirmation(make_grade, as_user, editor):
+    g1 = make_grade('ALPHA', 70, classroom='7EB/A', section='SECONDAIRE', year='2024-2025')
+    g2 = make_grade('BETA', 80, classroom='7 EB A', section='SECONDAIRE', year='2024-2025')
+    source_room, target_room = g1.classroom, g2.classroom
+    url = reverse('academics:classroom_edit', args=[source_room.pk])
+
+    # Sans confirmation : avertissement, aucune fusion
+    res_warn = as_user(editor).post(url, {'name': '7 EB A', 'section': 'SECONDAIRE'})
+    assert res_warn.status_code == 200
+    assert ClassRoom.objects.filter(pk=source_room.pk).exists()
+    assert 'existe déjà' in res_warn.content.decode()
+
+    # Avec confirmation : fusion dans target_room
+    res_merge = as_user(editor).post(url, {
+        'name': '7 EB A', 'section': 'SECONDAIRE', 'confirm_merge': '1',
+        'year': str(g1.academic_year_id),
+    })
+    assert res_merge.status_code == 302
+    assert not ClassRoom.objects.filter(pk=source_room.pk).exists()
+    assert GradeRecord.objects.filter(classroom=target_room).count() == 2
+    assert AuditLog.objects.filter(action='merge', model_name='ClassRoom', object_id=source_room.pk).exists()
+
+
+def test_classroom_edit_scoped_to_current_year_leaves_other_years_untouched(make_grade, as_user, editor):
+    g_old = make_grade('ANCIEN ELEVE', 68, classroom='7 EB A', section='SECONDAIRE', year='2023-2024')
+    g_cur = make_grade('NOUVEL ELEVE', 76, classroom='7 EB A', section='SECONDAIRE', year='2024-2025')
+    old_room = g_cur.classroom
+    url = reverse('academics:classroom_edit', args=[old_room.pk])
+
+    res = as_user(editor).post(url, {
+        'name': '7 EB A BIS',
+        'section': 'SECONDAIRE',
+        'year': str(g_cur.academic_year_id),
+    })
+    assert res.status_code == 302
+    g_old.refresh_from_db()
+    g_cur.refresh_from_db()
+    # L'année précédente 2023-2024 est restée intacte
+    assert g_old.classroom.name == '7 EB A'
+    # Seule l'année courante 2024-2025 a été modifiée
+    assert g_cur.classroom.name == '7 EB A BIS'
+    assert g_cur.canonical_level == 7
+
+
+def test_grade_change_classroom_restricts_to_same_year_and_blocks_duplicate(make_grade, as_user, editor, reader):
+    g1 = make_grade('KABONGO JEAN', 72, classroom='7 EB A', section='SECONDAIRE', year='2024-2025')
+    # Classe de la MÊME année 2024-2025
+    g_peer = make_grade('AUTRE ELEVE', 65, classroom='8 EB B', section='SECONDAIRE', year='2024-2025')
+    room_same_year = g_peer.classroom
+    # Classe d'une AUTRE année (1999-2000) -> ne doit pas être proposée ni acceptée
+    g_other_yr = make_grade('ELEVE 1999', 60, classroom='3ÈME SCIENTIFIQUE A', section='SECONDAIRE', year='1999-2000')
+    room_other_year = g_other_yr.classroom
+
+    url = reverse('academics:grade_change_classroom', args=[g1.pk])
+
+    # Lecteur refusé
+    assert as_user(reader).get(url).status_code == 302
+
+    # La liste déroulante n'affiche QUE les classes de 2024-2025
+    html = as_user(editor).get(url).content.decode()
+    assert '8 EB B' in html
+    assert '3ÈME SCIENTIFIQUE A' not in html
+
+    # Tenter de soumettre l'ID d'une classe d'une autre année est rejeté
+    res_other = as_user(editor).post(url, {'classroom': str(room_other_year.pk)})
+    assert res_other.status_code == 200
+    assert '2024-2025' in res_other.content.decode()
+
+    # Déplacement vers une classe de la même année (recalcul canonical_level 7 -> 8)
+    res = as_user(editor).post(url, {'classroom': str(room_same_year.pk)})
+    assert res.status_code == 302
+    g1.refresh_from_db()
+    assert g1.classroom_id == room_same_year.pk
+    assert g1.canonical_level == 8
+    assert AuditLog.objects.filter(action='update', model_name='GradeRecord', object_id=g1.pk).exists()
+
+    # Déplacement avec création d'une nouvelle classe
+    res2 = as_user(editor).post(url, {
+        'new_classroom_name': '1 HUMANITÉ SCIENTIFIQUE',
+        'new_classroom_section': 'SECONDAIRE',
+    })
+    assert res2.status_code == 302
+    g1.refresh_from_db()
+    assert g1.classroom.name == '1 HUMANITÉ SCIENTIFIQUE'
+    assert g1.canonical_level == 9
+
+    # Blocage si l'élève a déjà un résultat dans la classe cible la même année
+    GradeRecord.objects.create(
+        student=g1.student, classroom=room_same_year, academic_year=g1.academic_year, percentage=60,
+    )
+    res_dup = as_user(editor).post(url, {'classroom': str(room_same_year.pk)})
+    assert res_dup.status_code == 200
+    assert 'possède déjà un résultat' in res_dup.content.decode()
+

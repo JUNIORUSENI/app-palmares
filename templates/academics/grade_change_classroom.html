@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Changer la classe d'un résultat — Palmarès{% endblock %}
+
+{% block content %}
+
+<!-- Breadcrumb -->
+<nav class="mb-6 flex items-center gap-2 text-sm text-slate-500">
+    <a href="{% url 'academics:student_list' %}" class="hover:text-slate-700 transition-colors">Élèves</a>
+    <svg class="h-4 w-4 shrink-0 text-slate-300" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+    </svg>
+    <a href="{{ grade.student.get_absolute_url }}" class="hover:text-slate-700 transition-colors truncate">{{ grade.student.full_name }}</a>
+    <svg class="h-4 w-4 shrink-0 text-slate-300" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+    </svg>
+    <span class="font-medium text-slate-900">Changer de classe</span>
+</nav>
+
+<div class="mx-auto max-w-xl space-y-6">
+    <div>
+        <h1 class="text-2xl font-bold text-slate-900">Changer la classe du résultat</h1>
+        <p class="mt-1 text-sm text-slate-500">
+            Déplacez ce résultat vers une autre classe pour la même année scolaire.
+        </p>
+    </div>
+
+    <!-- Résumé du résultat -->
+    <div class="rounded-xl border border-blue-200 bg-blue-50/70 p-5">
+        <p class="text-xs font-semibold uppercase tracking-wider text-blue-700">Résultat concerné</p>
+        <div class="mt-2 grid grid-cols-2 gap-3 text-sm">
+            <div>
+                <p class="text-xs text-slate-500">Élève</p>
+                <p class="font-semibold text-slate-900">{{ grade.student.full_name }}</p>
+                {% if grade.student.matricule %}
+                <p class="font-mono text-xs text-slate-500">{{ grade.student.matricule }}</p>
+                {% endif %}
+            </div>
+            <div>
+                <p class="text-xs text-slate-500">Pourcentage</p>
+                <p class="font-mono font-semibold text-slate-900">
+                    {% if grade.percentage is not None %}{{ grade.percentage }}%{% else %}Non noté{% endif %}
+                </p>
+            </div>
+            <div>
+                <p class="text-xs text-slate-500">Année scolaire</p>
+                <p class="font-medium text-slate-800">{{ grade.academic_year }}</p>
+            </div>
+            <div>
+                <p class="text-xs text-slate-500">Classe actuelle</p>
+                <p class="font-medium text-slate-800">{{ grade.classroom }}</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        {% if error %}
+        <div class="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            {{ error }}
+        </div>
+        {% endif %}
+
+        <form method="post" class="space-y-5">
+            {% csrf_token %}
+            {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+
+            <div class="space-y-2">
+                <label for="id_classroom" class="block text-sm font-medium text-slate-700">
+                    Nouvelle classe <span class="font-normal text-slate-400">(classes de {{ grade.academic_year }})</span>
+                </label>
+                <select id="id_classroom" name="classroom"
+                        class="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
+                    <option value="">— Choisir une classe de {{ grade.academic_year }} —</option>
+                    {% for c in classrooms %}
+                    <option value="{{ c.pk }}" {% if form_data.classroom == c.pk|stringformat:"d" %}selected{% endif %}>
+                        {{ c.name }}{% if c.section %} ({{ c.section }}){% endif %}
+                    </option>
+                    {% endfor %}
+                </select>
+                <p class="text-xs text-slate-400">Ou créer une nouvelle classe directement :</p>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input type="text"
+                           name="new_classroom_name"
+                           value="{{ form_data.new_classroom_name|default:'' }}"
+                           placeholder="Nom (ex. : 7 EB B)"
+                           class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none">
+                    <input type="text"
+                           name="new_classroom_section"
+                           value="{{ form_data.new_classroom_section|default:'' }}"
+                           placeholder="Section (ex. : SECONDAIRE)"
+                           class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none">
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+                <a href="{{ next_url|default:grade.student.get_absolute_url }}"
+                   class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+                    Annuler
+                </a>
+                <button type="submit"
+                        class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition-colors">
+                    Enregistrer la nouvelle classe
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

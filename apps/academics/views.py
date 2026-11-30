@@ -24,13 +24,16 @@ from .services import (
     exact_duplicate_groups, filter_ranked_rows, grade_summary, merge_students,
     pending_identity_reviews, preview_student_merge, ranked_grades,
     reject_identity_review, resolve_student_by_matricule, search_students,
-    similar_student_pairs, year_class_tree,
+    similar_student_pairs, update_classroom, update_classroom_for_year,
+    year_class_tree,
 )
 
 PAGE_SIZE = 30          # liste des élèves
 GRADES_PAGE_SIZE = 15   # résultats d'un élève
 RESULTS_PAGE_SIZE = 50  # résultats d'une classe
 NAME_MAX_LENGTH = Student._meta.get_field('full_name').max_length
+CLASSROOM_NAME_MAX_LENGTH = ClassRoom._meta.get_field('name').max_length
+CLASSROOM_SECTION_MAX_LENGTH = ClassRoom._meta.get_field('section').max_length
 
 
 def _hx_toast(response, text, toast_type='success'):
@@ -386,6 +389,235 @@ def grade_reassign_search(request, pk):
         'grade': grade,
         'query': query,
         'results': results,
+    })
+
+
+@editor_required
+@require_http_methods(['GET', 'POST'])
+def grade_change_classroom(request, pk):
+    """Change la classe d'un résultat individuel (restreint aux classes de son année scolaire)."""
+    grade = get_object_or_404(
+        GradeRecord.objects.select_related('student', 'classroom', 'academic_year'),
+        pk=pk,
+    )
+    classrooms = (
+        ClassRoom.objects
+        .filter(grades__academic_year=grade.academic_year)
+        .distinct()
+        .order_by('section', 'name')
+    )
+    next_url = (request.POST.get('next') or request.GET.get('next') or '').strip()
+    if next_url and not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        next_url = ''
+
+    error = None
+    form_data = {'classroom': str(grade.classroom_id)}
+
+    if request.method == 'POST':
+        class_id = request.POST.get('classroom', '').strip()
+        new_class_name = normalize_label(request.POST.get('new_classroom_name', ''))
+        new_class_section = normalize_label(request.POST.get('new_classroom_section', ''))
+        form_data = {
+            'classroom': class_id,
+            'new_classroom_name': new_class_name,
+            'new_classroom_section': new_class_section,
+        }
+
+        if new_class_name and len(new_class_name) > CLASSROOM_NAME_MAX_LENGTH:
+            error = f"Le nom de la classe est trop long (maximum {CLASSROOM_NAME_MAX_LENGTH} caractères)."
+        elif len(new_class_section) > CLASSROOM_SECTION_MAX_LENGTH:
+            error = f"La section est trop longue (maximum {CLASSROOM_SECTION_MAX_LENGTH} caractères)."
+        else:
+            target_classroom = None
+            if new_class_name:
+                target_classroom, _ = ClassRoom.objects.get_or_create(
+                    name=new_class_name,
+                    section=new_class_section,
+                )
+            elif class_id.isdigit():
+                target_classroom = classrooms.filter(pk=int(class_id)).first()
+
+            if target_classroom is None:
+                error = (
+                    f"Sélectionnez une classe de l'année {grade.academic_year} "
+                    "ou saisissez-en une nouvelle."
+                )
+            elif target_classroom.pk == grade.classroom_id:
+                messages.info(request, "Ce résultat appartient déjà à cette classe.")
+                return redirect(next_url or grade.student.get_absolute_url())
+            else:
+                with transaction.atomic():
+                    locked = (
+                        GradeRecord.objects
+                        .select_for_update(of=('self',))
+                        .select_related('student', 'classroom', 'academic_year')
+                        .get(pk=grade.pk)
+                    )
+                    if GradeRecord.objects.filter(
+                        student_id=locked.student_id,
+                        classroom=target_classroom,
+                        academic_year_id=locked.academic_year_id,
+                    ).exists():
+                        error = (
+                            f"Impossible : « {locked.student.full_name} » possède déjà un résultat en "
+                            f"{target_classroom} pour l'année {locked.academic_year}."
+                        )
+                    else:
+                        old_classroom_str = str(locked.classroom)
+                        locked.classroom = target_classroom
+                        locked.save(update_fields=['classroom'])
+                        log_action(
+                            request.user, 'update', 'GradeRecord', locked.pk,
+                            old_value={
+                                'classroom': old_classroom_str,
+                                'student': locked.student.full_name,
+                                'academic_year': str(locked.academic_year),
+                            },
+                            new_value={
+                                'classroom': str(target_classroom),
+                                'student': locked.student.full_name,
+                                'academic_year': str(locked.academic_year),
+                            },
+                            object_repr=str(locked),
+                        )
+                        messages.success(
+                            request,
+                            f"Classe mise à jour pour « {locked.student.full_name} » ({locked.academic_year}) : "
+                            f"{old_classroom_str} → {target_classroom}."
+                        )
+                        return redirect(next_url or locked.student.get_absolute_url())
+
+    return render(request, 'academics/grade_change_classroom.html', {
+        'grade': grade,
+        'classrooms': classrooms,
+        'error': error,
+        'form_data': form_data,
+        'next_url': next_url,
+    })
+
+
+@editor_required
+@require_http_methods(['GET', 'POST'])
+def classroom_edit(request, pk):
+    """Modifie le nom et/ou la section d'une classe entière (avec fusion optionnelle si doublon)."""
+    classroom = get_object_or_404(ClassRoom, pk=pk)
+    year_param = (request.POST.get('year') or request.GET.get('year') or '').strip()
+    context_year = AcademicYear.objects.filter(pk=int(year_param)).first() if year_param.isdigit() else None
+    next_url = (request.POST.get('next') or request.GET.get('next') or '').strip()
+    if next_url and not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        next_url = ''
+
+    impact = classroom.grades.aggregate(
+        total_grades=Count('id'),
+        total_years=Count('academic_year', distinct=True),
+    )
+    if context_year:
+        impact['year_grades'] = classroom.grades.filter(academic_year=context_year).count()
+        impact['other_years'] = classroom.grades.exclude(academic_year=context_year).values('academic_year').distinct().count()
+
+    error = None
+    collision_target = None
+    name_input = classroom.name
+    section_input = classroom.section
+
+    if request.method == 'POST':
+        name_input = normalize_label(request.POST.get('name', ''))
+        section_input = normalize_label(request.POST.get('section', ''))
+        confirm_merge = request.POST.get('confirm_merge') == '1'
+
+        if not name_input:
+            error = "Le nom de la classe est obligatoire."
+        elif len(name_input) > CLASSROOM_NAME_MAX_LENGTH:
+            error = f"Le nom est trop long (maximum {CLASSROOM_NAME_MAX_LENGTH} caractères)."
+        elif len(section_input) > CLASSROOM_SECTION_MAX_LENGTH:
+            error = f"La section est trop longue (maximum {CLASSROOM_SECTION_MAX_LENGTH} caractères)."
+        else:
+            old_pk = classroom.pk
+            old_name, old_section = classroom.name, classroom.section
+            old_repr = str(classroom)
+            try:
+                if context_year:
+                    outcome = update_classroom_for_year(
+                        classroom, context_year, name_input, section_input, merge_if_exists=confirm_merge,
+                    )
+                else:
+                    outcome = update_classroom(
+                        classroom, name_input, section_input, merge_if_exists=confirm_merge,
+                    )
+            except MergeError as exc:
+                error = str(exc)
+            else:
+                status = outcome['status']
+                target = outcome['target']
+
+                if status == 'collision':
+                    collision_target = target
+                    scope_msg = f" pour l'année {context_year}" if context_year else ""
+                    error = (
+                        f"La classe « {target} » existe déjà{scope_msg}. Cochez la confirmation ci-dessous "
+                        f"pour y fusionner les résultats{scope_msg}."
+                    )
+                elif status == 'unchanged':
+                    messages.info(request, "Aucune modification effectuée sur la classe.")
+                    if context_year:
+                        return redirect(next_url or reverse('dashboard:class_palmares', args=[context_year.pk, target.pk]))
+                    return redirect(next_url or reverse('academics:results_index'))
+                elif status == 'merged':
+                    log_action(
+                        request.user, 'merge', 'ClassRoom', old_pk,
+                        old_value={
+                            'name': old_name,
+                            'section': old_section,
+                            'academic_year': str(context_year) if context_year else None,
+                            'grade_count': impact.get('year_grades', impact['total_grades']),
+                        },
+                        new_value={
+                            'merged_into': str(target),
+                            'target_id': target.pk,
+                            'moved': outcome['moved'],
+                            'conflicts': outcome['conflicts'],
+                        },
+                        object_repr=old_repr,
+                    )
+                    scope_label = f" ({context_year})" if context_year else ""
+                    messages.success(
+                        request,
+                        f"Classe « {old_repr} »{scope_label} fusionnée dans « {target} » ({outcome['moved']} résultat(s) transféré(s))."
+                    )
+                    if outcome['conflicts']:
+                        messages.warning(
+                            request,
+                            f"{len(outcome['conflicts'])} conflit(s) de note résolu(s) (détail dans le journal d'audit)."
+                        )
+                    if context_year:
+                        return redirect(next_url or reverse('dashboard:class_palmares', args=[context_year.pk, target.pk]))
+                    return redirect(next_url or reverse('academics:results_index'))
+                else:
+                    log_action(
+                        request.user, 'update', 'ClassRoom', target.pk,
+                        old_value={
+                            'name': old_name,
+                            'section': old_section,
+                            'academic_year': str(context_year) if context_year else None,
+                        },
+                        new_value={'name': target.name, 'section': target.section},
+                        object_repr=str(target),
+                    )
+                    scope_label = f" pour {context_year}" if context_year else ""
+                    messages.success(request, f"Classe modifiée{scope_label} : « {old_repr} » → « {target} ».")
+                    if context_year:
+                        return redirect(next_url or reverse('dashboard:class_palmares', args=[context_year.pk, target.pk]))
+                    return redirect(next_url or reverse('academics:results_index'))
+
+    return render(request, 'academics/classroom_edit.html', {
+        'classroom': classroom,
+        'context_year': context_year,
+        'next_url': next_url,
+        'impact': impact,
+        'name_input': name_input,
+        'section_input': section_input,
+        'error': error,
+        'collision_target': collision_target,
     })
 
 

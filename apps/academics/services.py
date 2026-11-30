@@ -6,7 +6,8 @@ from django.db import connection, transaction
 from django.db.models import Count, F, Q
 from django.utils import timezone
 
-from apps.core.text import name_key
+from apps.core.text import name_key, normalize_label
+from .levels import parse_classroom_level
 from .matricule import looks_like_matricule, normalize_matricule
 from .models import (
     AcademicYear, ClassRoom, GradeRecord, IdentityReview,
@@ -506,6 +507,28 @@ def merge_students(source, target, user=None):
     return result
 
 
+def recompute_classroom_canonical_levels(classroom):
+    """Recalcule `canonical_level` et `canonical_stream` sur tous les résultats d'une classe."""
+    to_update = []
+    for grade in (
+        GradeRecord.objects
+        .filter(classroom=classroom)
+        .select_related('academic_year')
+        .iterator(chunk_size=1000)
+    ):
+        parsed = parse_classroom_level(classroom.name, classroom.section, grade.academic_year.start_year)
+        if grade.canonical_level != parsed.level or grade.canonical_stream != parsed.stream:
+            grade.canonical_level = parsed.level
+            grade.canonical_stream = parsed.stream
+            to_update.append(grade)
+            if len(to_update) >= 1000:
+                GradeRecord.objects.bulk_update(to_update, ['canonical_level', 'canonical_stream'])
+                to_update.clear()
+    if to_update:
+        GradeRecord.objects.bulk_update(to_update, ['canonical_level', 'canonical_stream'])
+    return len(to_update)
+
+
 @transaction.atomic
 def merge_classrooms(source, target):
     """Réunit deux classes en double : les résultats de `source` passent dans `target`."""
@@ -516,7 +539,108 @@ def merge_classrooms(source, target):
         key=lambda g: (g.student_id, g.academic_year_id), field='classroom', target=target,
     )
     source.delete()
+    recompute_classroom_canonical_levels(target)
     return result
+
+
+@transaction.atomic
+def update_classroom_for_year(classroom, year, new_name, new_section, merge_if_exists=False):
+    """Modifie le nom/section d'une classe UNIQUEMENT pour une année scolaire donnée.
+
+    - Ne touche jamais aux résultats des autres années.
+    - Si une classe cible `(new_name, new_section)` a déjà des résultats cette année-là,
+      demande confirmation (`status='collision'`) avant de fusionner les résultats de cette année.
+    - Supprime l'ancienne `ClassRoom` uniquement si elle ne possède plus aucun résultat sur aucune année.
+    """
+    clean_name = normalize_label(new_name)
+    clean_section = normalize_label(new_section)
+
+    if clean_name == classroom.name and clean_section == classroom.section:
+        return {'status': 'unchanged', 'target': classroom}
+
+    has_other_years = classroom.grades.exclude(academic_year=year).exists()
+    existing = (
+        ClassRoom.objects
+        .filter(name=clean_name, section=clean_section)
+        .exclude(pk=classroom.pk)
+        .first()
+    )
+
+    # Cas simple : classe utilisée uniquement cette année et aucun doublon → renommage direct
+    if not has_other_years and existing is None:
+        classroom.name = clean_name
+        classroom.section = clean_section
+        classroom.save(update_fields=['name', 'section'])
+        recomputed = recompute_classroom_canonical_levels(classroom)
+        return {'status': 'updated', 'target': classroom, 'recomputed': recomputed}
+
+    # Si une classe cible existe déjà et contient déjà des résultats pour cette année → collision
+    if existing is not None and existing.grades.filter(academic_year=year).exists():
+        if not merge_if_exists:
+            return {'status': 'collision', 'target': existing}
+        _lock_pair(ClassRoom, classroom, existing)
+        result = _merge_grades(
+            _grades(classroom=classroom, academic_year=year),
+            {(g.student_id, g.academic_year_id): g for g in _grades(classroom=existing, academic_year=year)},
+            key=lambda g: (g.student_id, g.academic_year_id),
+            field='classroom',
+            target=existing,
+        )
+        recompute_classroom_canonical_levels(existing)
+        if not classroom.grades.exists():
+            classroom.delete()
+        return {'status': 'merged', 'target': existing, **result}
+
+    # Sinon : créer ou réutiliser la classe cible (vide pour cette année) et y déplacer
+    # uniquement les résultats de `year` sans toucher aux autres années.
+    target = existing or ClassRoom.objects.create(name=clean_name, section=clean_section)
+    _lock_pair(ClassRoom, classroom, target)
+    result = _merge_grades(
+        _grades(classroom=classroom, academic_year=year),
+        {},
+        key=lambda g: (g.student_id, g.academic_year_id),
+        field='classroom',
+        target=target,
+    )
+    recompute_classroom_canonical_levels(target)
+    if not classroom.grades.exists():
+        classroom.delete()
+    return {'status': 'updated', 'target': target, 'moved': result['moved'], 'conflicts': result['conflicts']}
+
+
+@transaction.atomic
+def update_classroom(classroom, new_name, new_section, merge_if_exists=False):
+    """Modifie le nom et/ou la section d'une classe, avec fusion optionnelle en cas de doublon.
+
+    Retourne :
+    - {'status': 'unchanged', 'target': classroom}
+    - {'status': 'collision', 'target': existing} si une autre classe possède déjà (new_name, new_section)
+    - {'status': 'merged', 'target': existing, 'moved': ..., 'conflicts': [...]}
+    - {'status': 'updated', 'target': classroom, 'recomputed': ...}
+    """
+    clean_name = normalize_label(new_name)
+    clean_section = normalize_label(new_section)
+
+    if clean_name == classroom.name and clean_section == classroom.section:
+        return {'status': 'unchanged', 'target': classroom}
+
+    existing = (
+        ClassRoom.objects
+        .filter(name=clean_name, section=clean_section)
+        .exclude(pk=classroom.pk)
+        .first()
+    )
+    if existing is not None:
+        if not merge_if_exists:
+            return {'status': 'collision', 'target': existing}
+        result = merge_classrooms(classroom, existing)
+        return {'status': 'merged', 'target': existing, **result}
+
+    classroom.name = clean_name
+    classroom.section = clean_section
+    classroom.save(update_fields=['name', 'section'])
+    recomputed = recompute_classroom_canonical_levels(classroom)
+    return {'status': 'updated', 'target': classroom, 'recomputed': recomputed}
 
 
 @transaction.atomic

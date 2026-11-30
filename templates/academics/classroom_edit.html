@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Modifier la classe {{ classroom.name }} — Palmarès{% endblock %}
+
+{% block content %}
+
+<!-- Breadcrumb -->
+<nav class="mb-6 flex items-center gap-2 text-sm text-slate-500">
+    {% if context_year %}
+    <a href="{% url 'dashboard:home' %}" class="hover:text-slate-700 transition-colors">Accueil</a>
+    <svg class="h-4 w-4 shrink-0 text-slate-300" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+    </svg>
+    <a href="{% url 'dashboard:year_dashboard' context_year.pk %}" class="hover:text-slate-700 transition-colors">{{ context_year }}</a>
+    <svg class="h-4 w-4 shrink-0 text-slate-300" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+    </svg>
+    <a href="{% url 'dashboard:class_palmares' context_year.pk classroom.pk %}" class="hover:text-slate-700 transition-colors">{{ classroom.name }}</a>
+    {% else %}
+    <a href="{% url 'academics:results_index' %}" class="hover:text-slate-700 transition-colors">Résultats</a>
+    {% endif %}
+    <svg class="h-4 w-4 shrink-0 text-slate-300" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+    </svg>
+    <span class="font-medium text-slate-900">Modifier la classe</span>
+</nav>
+
+<div class="mx-auto max-w-xl space-y-6">
+    <div>
+        <h1 class="text-2xl font-bold text-slate-900">Modifier la classe</h1>
+        <p class="mt-1 text-sm text-slate-500">
+            Corrigez le nom ou la section de <strong>{{ classroom.name }}</strong>{% if classroom.section %} ({{ classroom.section }}){% endif %}.
+        </p>
+    </div>
+
+    <!-- Impact -->
+    <div class="rounded-xl border border-blue-200 bg-blue-50/70 px-5 py-4 text-xs text-blue-900">
+        {% if context_year %}
+        <p class="font-semibold">Modification limitée à l'année {{ context_year }}</p>
+        <p class="mt-1">
+            Seuls les <strong>{{ impact.year_grades }} résultat{{ impact.year_grades|pluralize }}</strong> de l'année
+            <strong>{{ context_year }}</strong> seront modifiés.
+            {% if impact.other_years %}
+            Les résultats des <strong>{{ impact.other_years }} autre{{ impact.other_years|pluralize }} année{{ impact.other_years|pluralize }}</strong> resteront intacts.
+            {% endif %}
+        </p>
+        {% else %}
+        <p class="font-semibold">Portée de la modification</p>
+        <p class="mt-1">
+            Cette classe est associée à <strong>{{ impact.total_grades }} résultat{{ impact.total_grades|pluralize }}</strong>
+            sur <strong>{{ impact.total_years }} année{{ impact.total_years|pluralize }} scolaire{{ impact.total_years|pluralize }}</strong>.
+            Les niveaux canoniques (0–12) seront automatiquement recalculés.
+        </p>
+        {% endif %}
+    </div>
+
+    <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        {% if error %}
+        <div class="mb-5 rounded-lg border {% if collision_target %}border-amber-200 bg-amber-50 text-amber-900{% else %}border-red-200 bg-red-50 text-red-700{% endif %} px-4 py-3 text-sm">
+            <p class="font-medium">{{ error }}</p>
+        </div>
+        {% endif %}
+
+        <form method="post" class="space-y-5">
+            {% csrf_token %}
+            {% if context_year %}<input type="hidden" name="year" value="{{ context_year.pk }}">{% endif %}
+            {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+
+            <div>
+                <label for="id_name" class="mb-1.5 block text-sm font-medium text-slate-700">Nom de la classe</label>
+                <input type="text"
+                       id="id_name"
+                       name="name"
+                       value="{{ name_input }}"
+                       placeholder="Ex. : 7 EB A"
+                       required
+                       autofocus
+                       class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20">
+            </div>
+
+            <div>
+                <label for="id_section" class="mb-1.5 block text-sm font-medium text-slate-700">
+                    Section <span class="font-normal text-slate-400">(ex. : PRIMAIRE, SECONDAIRE)</span>
+                </label>
+                <input type="text"
+                       id="id_section"
+                       name="section"
+                       value="{{ section_input }}"
+                       placeholder="Ex. : SECONDAIRE"
+                       class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20">
+            </div>
+
+            {% if collision_target %}
+            <label class="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900 cursor-pointer">
+                <input type="checkbox" name="confirm_merge" value="1" class="mt-0.5 h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500">
+                <span>
+                    Je confirme la <strong>fusion</strong> de « {{ classroom }} » dans la classe existante
+                    « {{ collision_target }} ». Les résultats seront transférés et l'ancienne classe supprimée.
+                </span>
+            </label>
+            {% endif %}
+
+            <div class="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+                <a href="{% if context_year %}{% url 'dashboard:class_palmares' context_year.pk classroom.pk %}{% elif next_url %}{{ next_url }}{% else %}{% url 'academics:results_index' %}{% endif %}"
+                   class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+                    Annuler
+                </a>
+                <button type="submit"
+                        class="rounded-lg {% if collision_target %}bg-amber-600 hover:bg-amber-700{% else %}bg-blue-600 hover:bg-blue-700{% endif %} px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors">
+                    {% if collision_target %}Fusionner la classe{% else %}Enregistrer{% endif %}
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

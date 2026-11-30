@@ -207,6 +207,8 @@ MODEL_LABELS = {
 
 AUDIT_FIELD_LABELS = {
     'full_name': 'Nom complet',
+    'name': 'Nom de la classe',
+    'section': 'Section',
     'matricule': 'Matricule',
     'absorbed_matricule': 'Matricule absorbé',
     'target_matricule': 'Matricule conservé',
@@ -298,6 +300,10 @@ def _audit_summary(log):
         return f"Pourcentage : {_fmt_pct(old.get('percentage'))} → {_fmt_pct(new.get('percentage'))}"
     if log.action == 'update' and 'full_name' in new:
         return f"Nom : {old.get('full_name', '—')} → {new.get('full_name', '—')}"
+    if log.action == 'update' and log.model_name == 'ClassRoom' and 'name' in new:
+        return f"{old.get('name', '—')} ({old.get('section', '')}) → {new.get('name', '—')} ({new.get('section', '')})"
+    if log.action == 'update' and log.model_name == 'GradeRecord' and 'classroom' in new:
+        return f"Classe : {old.get('classroom', '—')} → {new.get('classroom', '—')}"
     if log.action == 'merge' and 'merged_into' in new:
         moved = new.get('moved', 0)
         conflicts = len(new.get('conflicts') or [])

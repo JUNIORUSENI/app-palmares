@@ -7,6 +7,12 @@
 
     <!-- Actions rapides + Exports -->
     <div class="flex flex-wrap items-center gap-2">
+        {% if user.is_editor %}
+        <a href="{% url 'academics:classroom_edit' classroom.pk %}?year={{ year.pk }}"
+           class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition-colors">
+            Modifier la classe
+        </a>
+        {% endif %}
         <a href="{% url 'exports:pdf_palmares' year.pk classroom.pk %}"
            class="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors">
             Exporter PDF
