@@ -51,3 +51,6 @@ htmlcov/
 node_modules/
 static/css/app.css
 static/js/htmx.min.js
+
+# Suivi local des discussions et de l'avancement (jamais versionné)
+notes-suivi/
