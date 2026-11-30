@@ -13,13 +13,8 @@
         </p>
     </div>
 
-    <!-- Status container with HTMX polling -->
-    <div id="import-status"
-         hx-get="{% url 'imports:import_status' source_file.pk %}"
-         hx-trigger="every 2s"
-         hx-swap="outerHTML">
-        {% include "imports/partials/import_status.html" %}
-    </div>
+    <!-- Le partial gère lui-même le polling (hx-trigger) selon le statut -->
+    {% include "imports/partials/import_status.html" %}
 
 </div>
 

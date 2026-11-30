@@ -7,17 +7,46 @@
 <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
     <div>
         <h1 class="text-2xl font-bold text-slate-900">Élèves</h1>
-        <p class="mt-1 text-sm text-slate-500">
-            {{ total_count }} élève{{ total_count|pluralize }} enregistré{{ total_count|pluralize }}
+        <p id="students-count" class="mt-1 text-sm text-slate-500">
+            {{ total_count }} élève{{ total_count|pluralize }} enregistré{{ total_count|pluralize }}{% if query %} pour « {{ query }} »{% endif %}
         </p>
     </div>
-    <a href="{% url 'exports:csv_students' %}{% if query %}?q={{ query }}{% endif %}"
-       class="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 transition-colors">
-        <svg class="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
-        </svg>
-        Exporter CSV
-    </a>
+    <div class="flex flex-wrap items-center gap-2">
+        {% if user.is_editor %}
+        <a href="{% url 'academics:student_create' %}"
+           class="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition-colors">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+            </svg>
+            Nouvel élève
+        </a>
+        <a href="{% url 'academics:student_merge_workbench' %}"
+           class="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 transition-colors">
+            <svg class="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
+            </svg>
+            Fusionner deux élèves
+        </a>
+        <a href="{% url 'academics:student_duplicates' %}"
+           class="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 transition-colors">
+            <svg class="h-4 w-4 text-amber-500" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H9.75" />
+            </svg>
+            Doublons
+            {% if duplicate_group_count %}
+            <span class="rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">{{ duplicate_group_count }}</span>
+            {% endif %}
+        </a>
+        {% endif %}
+        <a id="students-export-csv"
+           href="{% url 'exports:csv_students' %}{% if query %}?q={{ query|urlencode }}{% endif %}"
+           class="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 transition-colors">
+            <svg class="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+            Exporter CSV
+        </a>
+    </div>
 </div>
 
 <!-- Barre de recherche -->
@@ -31,7 +60,7 @@
         <input type="search"
                name="q"
                value="{{ query }}"
-               placeholder="Rechercher par nom…"
+               placeholder="Rechercher par nom ou prénom…"
                autocomplete="off"
                class="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-9 text-sm text-slate-900 placeholder-slate-400 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all"
                hx-get="{% url 'academics:student_list' %}"

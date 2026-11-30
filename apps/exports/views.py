@@ -2,13 +2,21 @@ import csv
 import re
 
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.template.loader import render_to_string
 
 from apps.academics.models import AcademicYear, ClassRoom, GradeRecord, Student
-from apps.academics.services import class_grades, grade_summary, ranked_grades, year_class_tree
-from apps.core.text import csv_safe, name_key, safe_json
+from apps.academics.services import (
+    PASS_MARK, class_grades, grade_summary, ranked_grades, search_students, year_class_tree,
+)
+from apps.core.text import csv_safe, safe_json
+
+
+class _Echo:
+    """Tampon minimal pour écrire du CSV en streaming ligne par ligne."""
+    def write(self, value):
+        return value
 
 
 def _safe_filename(name):
@@ -20,7 +28,7 @@ def _status_columns(grade):
     """(pourcentage affiché, statut) d'un résultat."""
     if grade.percentage is None:
         return '—', 'Non noté'
-    return str(grade.percentage).replace('.', ','), ('Admis' if grade.percentage >= 50 else 'Ajourné')
+    return str(grade.percentage).replace('.', ','), ('Admis' if grade.percentage >= PASS_MARK else 'Ajourné')
 
 
 def _pdf_response(template, context, filename):
@@ -40,6 +48,7 @@ def export_index(request):
     years_list = [{'id': pk, 'label': v['label']} for pk, v in tree.items()]
     return render(request, 'exports/export_index.html', {
         'years_list': years_list,
+        'export_data': tree,
         'export_data_json': safe_json(tree),
     })
 
@@ -81,31 +90,31 @@ def export_csv_students(request):
     grades = GradeRecord.objects.select_related('student', 'classroom', 'academic_year').all()
 
     if query:
-        grades = grades.filter(student__name_key__contains=name_key(query))
+        matched_ids = search_students(Student.objects.all(), query).values_list('id', flat=True)
+        grades = grades.filter(student_id__in=matched_ids)
     if year_id.isdigit():  # identifiant invalide : on ignore le filtre
         grades = grades.filter(academic_year_id=int(year_id))
 
     grades = grades.order_by('student__full_name', '-academic_year__label')
 
-    response = HttpResponse(content_type='text/csv; charset=utf-8')
+    def _stream():
+        writer = csv.writer(_Echo(), delimiter=';')
+        yield '\ufeff'  # BOM pour Excel
+        yield writer.writerow(['Nom complet', 'Classe', 'Section', 'Année', 'Pourcentage', 'Statut', 'Vérifié'])
+        for grade in grades.iterator(chunk_size=2000):
+            pct_str, statut = _status_columns(grade)
+            yield writer.writerow([
+                csv_safe(grade.student.full_name),
+                csv_safe(grade.classroom.name),
+                csv_safe(grade.classroom.section),
+                grade.academic_year.label,
+                pct_str,
+                statut,
+                'Oui' if grade.is_verified else 'Non',
+            ])
+
+    response = StreamingHttpResponse(_stream(), content_type='text/csv; charset=utf-8')
     response['Content-Disposition'] = 'attachment; filename="resultats.csv"'
-    response.write('\ufeff')
-
-    writer = csv.writer(response, delimiter=';')
-    writer.writerow(['Nom complet', 'Classe', 'Section', 'Année', 'Pourcentage', 'Statut', 'Vérifié'])
-
-    for grade in grades.iterator(chunk_size=2000):
-        pct_str, statut = _status_columns(grade)
-        writer.writerow([
-            csv_safe(grade.student.full_name),
-            csv_safe(grade.classroom.name),
-            csv_safe(grade.classroom.section),
-            grade.academic_year.label,
-            pct_str,
-            statut,
-            'Oui' if grade.is_verified else 'Non',
-        ])
-
     return response
 
 

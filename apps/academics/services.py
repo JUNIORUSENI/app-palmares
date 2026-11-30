@@ -1,9 +1,11 @@
-"""Logique métier des résultats : classement, statistiques, fusions, arbre année → classes."""
+"""Logique métier des résultats : classement, statistiques, recherche, fusions, arbre année → classes."""
 from decimal import Decimal
 
-from django.db import transaction
+from django.contrib.postgres.search import TrigramSimilarity
+from django.db import connection, transaction
 from django.db.models import Count, F, Q
 
+from apps.core.text import name_key
 from .models import AcademicYear, ClassRoom, GradeRecord, Student
 
 PASS_MARK = Decimal('50')
@@ -18,6 +20,28 @@ def class_grades(year, classroom):
         .select_related('student', 'verified_by')
         .order_by(F('percentage').desc(nulls_last=True), 'student__full_name')
     )
+
+
+def filter_ranked_rows(rows, query='', status=''):
+    """Filtre une liste [(rang, grade)] en conservant le rang officiel de chaque élève."""
+    q_key = name_key(query) if query else ''
+    tokens = q_key.split() if q_key else []
+    filtered = []
+    for rank, grade in rows:
+        if tokens:
+            s_key = grade.student.name_key
+            if not all(t in s_key for t in tokens):
+                continue
+        if status == 'passed' and not (grade.percentage is not None and grade.percentage >= PASS_MARK):
+            continue
+        elif status == 'failed' and not (grade.percentage is not None and grade.percentage < PASS_MARK):
+            continue
+        elif status == 'ungraded' and grade.percentage is not None:
+            continue
+        elif status == 'unverified' and grade.is_verified:
+            continue
+        filtered.append((rank, grade))
+    return filtered
 
 
 def ranked_grades(grades):
@@ -74,10 +98,184 @@ def year_class_tree():
     return tree
 
 
+# ── Recherche unifiée & détection de doublons ────────────────────
+
+def search_students(queryset, query, fuzzy_threshold=0.25):
+    """Recherche multi-mots insensible à l'ordre, aux accents et à la casse,
+    avec repli automatique sur la similarité trigramme (pg_trgm) pour les fautes de frappe."""
+    key = name_key(query)
+    if not key:
+        return queryset.order_by('full_name')
+
+    tokens = key.split()
+    exact_q = Q()
+    for token in tokens:
+        exact_q &= Q(name_key__contains=token)
+
+    exact = queryset.filter(exact_q).order_by('full_name')
+    if exact.exists() or len(key) < 3:
+        return exact
+
+    return (
+        queryset
+        .annotate(similarity=TrigramSimilarity('full_name', key))
+        .filter(similarity__gt=fuzzy_threshold)
+        .order_by('-similarity', 'full_name')
+    )
+
+
+def count_exact_duplicate_groups():
+    """Nombre de groupes d'élèves partageant exactement la même clé normalisée (name_key)."""
+    return (
+        Student.objects
+        .exclude(name_key='')
+        .values('name_key')
+        .annotate(n=Count('id'))
+        .filter(n__gt=1)
+        .count()
+    )
+
+
+def exact_duplicate_groups(limit=50):
+    """Retourne les groupes d'élèves ayant la même `name_key` : [{'name_key': ..., 'students': [...]}]."""
+    dup_keys = list(
+        Student.objects
+        .exclude(name_key='')
+        .values('name_key')
+        .annotate(n=Count('id'))
+        .filter(n__gt=1)
+        .order_by('-n', 'name_key')[:limit]
+    )
+    if not dup_keys:
+        return []
+    keys = [row['name_key'] for row in dup_keys]
+    students = (
+        Student.objects
+        .filter(name_key__in=keys)
+        .annotate(grade_count=Count('grades'))
+        .order_by('name_key', '-grade_count', 'full_name')
+    )
+    grouped = {}
+    for student in students:
+        grouped.setdefault(student.name_key, []).append(student)
+    return [{'name_key': k, 'students': grouped.get(k, [])} for k in keys if len(grouped.get(k, [])) > 1]
+
+
+def similar_student_pairs(min_similarity=0.55, limit=30):
+    """Retourne les paires d'élèves aux noms très proches (pg_trgm) mais `name_key` différentes."""
+    table = Student._meta.db_table
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"""
+            SELECT a.id, b.id, similarity(a.full_name, b.full_name) AS sim
+            FROM {table} a
+            JOIN {table} b
+              ON a.id < b.id
+             AND a.name_key <> b.name_key
+             AND a.full_name <> ''
+             AND b.full_name <> ''
+             AND a.full_name %% b.full_name
+            WHERE similarity(a.full_name, b.full_name) >= %s
+            ORDER BY sim DESC, a.full_name ASC
+            LIMIT %s
+            """,
+            [min_similarity, limit],
+        )
+        raw_pairs = cursor.fetchall()
+
+    if not raw_pairs:
+        return []
+
+    ids = {aid for aid, _, _ in raw_pairs} | {bid for _, bid, _ in raw_pairs}
+    by_id = {
+        s.pk: s
+        for s in Student.objects.filter(pk__in=ids).annotate(grade_count=Count('grades'))
+    }
+    pairs = []
+    for aid, bid, sim in raw_pairs:
+        sa, sb = by_id.get(aid), by_id.get(bid)
+        if sa and sb:
+            pairs.append({
+                'student_a': sa,
+                'student_b': sb,
+                'similarity_pct': round(float(sim) * 100),
+            })
+    return pairs
+
+
 # ── Fusions ──────────────────────────────────────────────────────
 
 class MergeError(Exception):
     """Fusion impossible (message affichable à l'utilisateur)."""
+
+
+def _should_take_dropped(kept, dropped):
+    """Règle unique de résolution de conflit partagée par l'aperçu et la fusion effective."""
+    return dropped.percentage is not None and (
+        kept.percentage is None or (dropped.is_verified and not kept.is_verified)
+    )
+
+
+def preview_student_merge(source, target):
+    """Simule la fusion de `source` dans `target` sans modifier la base.
+
+    Retourne :
+    - `to_move`: résultats de `source` qui seront transférés directement vers `target`
+    - `conflicts`: conflits sur (classe, année) avec détail de la note retenue et la raison
+    - `target_only`: résultats propres à `target` qui restent inchangés
+    """
+    source_grades = list(
+        source.grades.select_related('classroom', 'academic_year', 'verified_by')
+        .order_by('-academic_year__label', 'classroom__name')
+    )
+    target_grades = list(
+        target.grades.select_related('classroom', 'academic_year', 'verified_by')
+        .order_by('-academic_year__label', 'classroom__name')
+    )
+    target_by_key = {(g.classroom_id, g.academic_year_id): g for g in target_grades}
+
+    to_move = []
+    conflicts = []
+    matched_keys = set()
+
+    for s_grade in source_grades:
+        key = (s_grade.classroom_id, s_grade.academic_year_id)
+        t_grade = target_by_key.get(key)
+        if t_grade is None:
+            to_move.append(s_grade)
+            continue
+        matched_keys.add(key)
+        take_source = _should_take_dropped(t_grade, s_grade)
+        if t_grade.percentage is None and s_grade.percentage is not None:
+            reason = "Note absente sur le profil conservé : celle du profil fusionné sera reprise."
+        elif s_grade.is_verified and not t_grade.is_verified and s_grade.percentage is not None:
+            reason = "La note du profil fusionné est vérifiée : elle sera privilégiée."
+        elif t_grade.percentage == s_grade.percentage:
+            reason = "Les deux notes sont identiques."
+        else:
+            reason = "La note du profil conservé est maintenue."
+
+        conflicts.append({
+            'academic_year': t_grade.academic_year,
+            'classroom': t_grade.classroom,
+            'source_grade': s_grade,
+            'target_grade': t_grade,
+            'kept_grade': s_grade if take_source else t_grade,
+            'dropped_grade': t_grade if take_source else s_grade,
+            'winner': 'source' if take_source else 'target',
+            'reason': reason,
+        })
+
+    target_only = [
+        g for g in target_grades if (g.classroom_id, g.academic_year_id) not in matched_keys
+    ]
+    return {
+        'source_grades': source_grades,
+        'target_grades': target_grades,
+        'to_move': to_move,
+        'conflicts': conflicts,
+        'target_only': target_only,
+    }
 
 
 def _absorb(kept, dropped):
@@ -86,9 +284,7 @@ def _absorb(kept, dropped):
     On garde celui de la cible (`kept`), sauf s'il n'a pas de note, ou si seul l'autre est vérifié :
     dans ce cas on lui prend sa note. `dropped` est supprimé. Retourne un résumé pour le journal.
     """
-    take_dropped = dropped.percentage is not None and (
-        kept.percentage is None or (dropped.is_verified and not kept.is_verified)
-    )
+    take_dropped = _should_take_dropped(kept, dropped)
     summary = {
         'student': str(dropped.student),
         'classroom': str(dropped.classroom),

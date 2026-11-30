@@ -145,8 +145,12 @@
 </div>
 
 {% else %}
-<!-- ===== PENDING ===== -->
-<div id="import-status" class="flex flex-col items-center gap-4">
+<!-- ===== PENDING : re-poll every 2s ===== -->
+<div id="import-status"
+     hx-get="{% url 'imports:import_status' source_file.pk %}"
+     hx-trigger="every 2s"
+     hx-swap="outerHTML"
+     class="flex flex-col items-center gap-4">
     <div class="flex h-16 w-16 items-center justify-center rounded-full bg-yellow-100">
         <svg class="h-8 w-8 text-yellow-600" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
@@ -154,5 +158,6 @@
     </div>
     <p class="text-base font-semibold text-slate-900">En attente de traitement…</p>
     <p class="text-sm text-slate-500">L'import va démarrer dans quelques instants.</p>
+    <p class="text-xs text-slate-400">Actualisation automatique toutes les 2 secondes…</p>
 </div>
 {% endif %}

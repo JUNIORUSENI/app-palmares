@@ -6,7 +6,7 @@
 <!-- Page header -->
 <div class="mb-8">
     <h1 class="text-2xl font-bold text-slate-900">Exports</h1>
-    <p class="mt-1 text-sm text-slate-500">Sélectionnez une année, une section et une classe pour exporter</p>
+    <p class="mt-1 text-sm text-slate-500">Sélectionnez une année, une section et une classe pour exporter un palmarès</p>
 </div>
 
 {% if years_list %}
@@ -14,7 +14,7 @@
 
     <!-- Sélecteur Année -->
     <div class="mb-5">
-        <label class="mb-1.5 block text-sm font-medium text-slate-700">Année scolaire</label>
+        <label for="exp-year" class="mb-1.5 block text-sm font-medium text-slate-700">Année scolaire</label>
         <div class="relative">
             <select id="exp-year"
                     onchange="onExpYearChange()"
@@ -34,7 +34,7 @@
 
     <!-- Sélecteur Section -->
     <div id="exp-section-wrap" class="mb-5" style="display:none">
-        <label class="mb-1.5 block text-sm font-medium text-slate-700">Section</label>
+        <label for="exp-section" class="mb-1.5 block text-sm font-medium text-slate-700">Section</label>
         <div class="relative">
             <select id="exp-section"
                     onchange="onExpSectionChange()"
@@ -51,7 +51,7 @@
 
     <!-- Sélecteur Classe -->
     <div id="exp-class-wrap" class="mb-8" style="display:none">
-        <label class="mb-1.5 block text-sm font-medium text-slate-700">Classe</label>
+        <label for="exp-class" class="mb-1.5 block text-sm font-medium text-slate-700">Classe</label>
         <div class="relative">
             <select id="exp-class"
                     onchange="onExpClassChange()"
@@ -73,7 +73,7 @@
             <p class="text-sm font-semibold text-slate-900">Exporter le palmarès</p>
             <p id="exp-subtitle" class="mt-0.5 text-xs text-slate-500"></p>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3">
             <a id="exp-csv-link" href="#"
                class="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-2.5 text-sm font-semibold text-emerald-700 shadow-sm hover:bg-emerald-100 transition-colors">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
@@ -88,19 +88,35 @@
                 </svg>
                 Télécharger PDF
             </a>
+            {% if user.is_editor %}
+            <a id="exp-view-link" href="#"
+               class="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-700 shadow-sm hover:bg-blue-100 transition-colors">
+                Voir le palmarès →
+            </a>
+            {% endif %}
         </div>
     </div>
 
-    <!-- Export tous les élèves -->
-    <div class="mt-6 flex items-center gap-3 border-t border-slate-100 pt-6">
-        <span class="text-xs text-slate-400">Export global :</span>
-        <a href="{% url 'exports:csv_students' %}"
-           class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 shadow-sm hover:bg-slate-50 transition-colors">
-            <svg class="h-3.5 w-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
-            </svg>
-            Tous les élèves (CSV)
-        </a>
+    <!-- Export global CSV avec filtre d'année optionnel -->
+    <div class="mt-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <p class="text-sm font-semibold text-slate-900">Export CSV global des résultats</p>
+        <p class="mt-0.5 text-xs text-slate-500">Téléchargez tous les résultats ou filtrez sur une année scolaire précise.</p>
+        <form method="get" action="{% url 'exports:csv_students' %}" class="mt-4 flex flex-wrap items-center gap-3">
+            <select name="year"
+                    class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
+                <option value="">Toutes les années</option>
+                {% for year in years_list %}
+                <option value="{{ year.id }}">{{ year.label }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit"
+                    class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-100 transition-colors">
+                <svg class="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
+                </svg>
+                Télécharger CSV
+            </button>
+        </form>
     </div>
 
 </div>
@@ -114,19 +130,24 @@
         </svg>
     </div>
     <p class="mt-4 text-sm font-semibold text-slate-700">Aucune donnée à exporter</p>
+    {% if user.is_editor %}
     <p class="mt-1 text-xs text-slate-400">Importez d'abord un fichier Excel.</p>
     <a href="{% url 'imports:import_upload' %}"
        class="mt-4 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors">
         Importer un fichier
     </a>
+    {% else %}
+    <p class="mt-1 text-xs text-slate-400">Aucun palmarès n'est encore disponible au téléchargement.</p>
+    {% endif %}
 </div>
 {% endif %}
 
 {% endblock %}
 
 {% block extra_js %}
+{{ export_data|json_script:"export-data" }}
 <script>
-var _expData = {{ export_data_json }};
+var _expData = JSON.parse(document.getElementById('export-data').textContent || '{}');
 
 function onExpYearChange() {
     var yearId = document.getElementById('exp-year').value;
@@ -152,6 +173,10 @@ function onExpYearChange() {
         sectionSel.appendChild(opt);
     });
     sectionWrap.style.display = 'block';
+    if (sections.length === 1) {
+        sectionSel.value = sections[0];
+        onExpSectionChange();
+    }
 }
 
 function onExpSectionChange() {
@@ -175,6 +200,10 @@ function onExpSectionChange() {
         classSel.appendChild(opt);
     });
     classWrap.style.display = 'block';
+    if (classes.length === 1) {
+        classSel.value = String(classes[0].id);
+        onExpClassChange();
+    }
 }
 
 function onExpClassChange() {
@@ -196,6 +225,10 @@ function onExpClassChange() {
     document.getElementById('exp-subtitle').textContent = className + ' — ' + yearLabel;
     document.getElementById('exp-csv-link').href = '/exports/csv/palmares/' + yearId + '/' + classId + '/';
     document.getElementById('exp-pdf-link').href = '/exports/pdf/palmares/' + yearId + '/' + classId + '/';
+    var viewLink = document.getElementById('exp-view-link');
+    if (viewLink) {
+        viewLink.href = '/year/' + yearId + '/class/' + classId + '/';
+    }
     actions.style.display = 'block';
 }
 </script>

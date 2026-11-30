@@ -1,6 +1,6 @@
 <div id="import-table-container"
-     {% if batch_stats and batch_stats.has_active %}
-     hx-get="{% url 'imports:import_list_rows' %}?batch={{ batch_id }}&page={{ files.number }}"
+     {% if has_active %}
+     hx-get="{% url 'imports:import_list_rows' %}?{{ poll_query }}"
      hx-trigger="every 3s"
      hx-swap="outerHTML"
      {% endif %}>
@@ -8,7 +8,7 @@
     {% if batch_stats %}
     <!-- Bandeau lot -->
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-5 py-3.5">
-        <div class="flex flex-wrap items-center gap-4 text-sm">
+        <div class="flex flex-wrap items-center gap-3 text-sm">
             <span class="font-semibold text-blue-900">
                 Lot — {{ batch_stats.total }} fichier{{ batch_stats.total|pluralize }}
             </span>
@@ -37,10 +37,24 @@
             </span>
             {% endif %}
         </div>
-        <a href="{% url 'imports:import_list' %}"
-           class="text-xs font-medium text-blue-600 hover:text-blue-800 transition-colors">
-            Voir tous les imports →
-        </a>
+        <div class="flex flex-wrap items-center gap-3">
+            {% if batch_stats.ready %}
+            <form method="post" action="{% url 'imports:batch_confirm' batch_id %}">
+                {% csrf_token %}
+                <button type="submit"
+                        class="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-green-700 transition-colors">
+                    <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                    </svg>
+                    Confirmer les {{ batch_stats.ready }} fichier{{ batch_stats.ready|pluralize }} prêt{{ batch_stats.ready|pluralize }}
+                </button>
+            </form>
+            {% endif %}
+            <a href="{% url 'imports:import_list' %}"
+               class="text-xs font-medium text-blue-600 hover:text-blue-800 transition-colors">
+                Voir tous les imports →
+            </a>
+        </div>
     </div>
     {% endif %}
 

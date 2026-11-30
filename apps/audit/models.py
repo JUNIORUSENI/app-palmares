@@ -3,6 +3,7 @@ from django.conf import settings
 
 
 class AuditLog(models.Model):
+    ACTION_CREATE = 'create'
     ACTION_UPDATE = 'update'
     ACTION_MERGE = 'merge'
     ACTION_DELETE = 'delete'
@@ -11,6 +12,7 @@ class AuditLog(models.Model):
     ACTION_REASSIGN = 'reassign'
 
     ACTION_CHOICES = [
+        (ACTION_CREATE, 'Création'),
         (ACTION_UPDATE, 'Modification'),
         (ACTION_MERGE, 'Fusion'),
         (ACTION_DELETE, 'Suppression'),

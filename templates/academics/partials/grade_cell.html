@@ -9,6 +9,7 @@
              style="width: {{ grade.percentage|floatformat:0 }}%"></div>
     </div>
     {% endif %}
+    {% if user.is_editor %}
     <!-- Valeur cliquable pour édition inline -->
     <span hx-get="{% url 'academics:grade_edit_inline' grade.pk %}"
           hx-trigger="click"
@@ -18,7 +19,18 @@
           title="Cliquer pour modifier">
         {% if grade.percentage is not None %}{{ grade.percentage }}%{% else %}<span class="text-slate-400">—</span>{% endif %}
     </span>
+    {% else %}
+    <span class="font-mono text-sm font-medium px-1.5 py-0.5 text-slate-900">
+        {% if grade.percentage is not None %}{{ grade.percentage }}%{% else %}<span class="text-slate-400">—</span>{% endif %}
+    </span>
+    {% endif %}
     {% if error %}
     <span class="text-xs text-red-600 font-medium">{{ error }}</span>
     {% endif %}
 </div>
+{% if oob_sync %}
+{% include "academics/partials/grade_status_badge.html" with grade=grade oob=True %}
+<span id="verify-badge-{{ grade.pk }}" hx-swap-oob="true">
+    {% include "academics/partials/verify_badge.html" with grade=grade %}
+</span>
+{% endif %}

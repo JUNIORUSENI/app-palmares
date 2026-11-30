@@ -1,13 +1,18 @@
+import io
 import logging
 import os
 import uuid
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render, get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST, require_http_methods
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
 
 from apps.accounts.mixins import editor_required
 from apps.audit.utils import log_action
@@ -20,12 +25,22 @@ from .tasks import task_dry_run, task_import
 logger = logging.getLogger(__name__)
 
 ALLOWED_EXTENSIONS = {'.xlsx', '.xls'}
+VALID_STATUSES = {
+    SourceFile.STATUS_PENDING,
+    SourceFile.STATUS_PROCESSING,
+    SourceFile.STATUS_DONE,
+    SourceFile.STATUS_ERROR,
+}
 IMPORTS_PAGE_SIZE = 25
 UNAVAILABLE = "Le service de traitement est momentanément indisponible. Réessayez dans un instant."
 
 
 def _megabytes(size):
     return f"{size // (1024 * 1024)} Mo"
+
+
+def _is_ajax(request):
+    return request.headers.get('X-Requested-With') == 'XMLHttpRequest'
 
 
 def _validate_uploaded_file(f):
@@ -47,6 +62,15 @@ def _can_manage(user, source_file):
     return user.is_admin or source_file.imported_by_id == user.pk
 
 
+def _is_ready_to_confirm(user, source_file):
+    return (
+        source_file.status == SourceFile.STATUS_PENDING
+        and source_file.is_analyzed
+        and (source_file.dry_run_report or {}).get('valid_rows', 0) > 0
+        and _can_manage(user, source_file)
+    )
+
+
 def _enqueue_dry_run(source_file, countdown=0):
     """Met l'analyse en file. Si le broker est indisponible, le fichier passe en erreur
     au lieu de rester « en attente » indéfiniment."""
@@ -62,37 +86,61 @@ def _enqueue_dry_run(source_file, countdown=0):
     return True
 
 
+def _has_active_files(queryset):
+    """True si au moins un fichier non bloqué est en cours de traitement ou d'analyse."""
+    fresh = timezone.now() - STALE_AFTER
+    return (
+        queryset.filter(status=SourceFile.STATUS_PROCESSING, updated_at__gte=fresh).exists()
+        or queryset.filter(status=SourceFile.STATUS_PENDING, dry_run_report={}, updated_at__gte=fresh).exists()
+    )
+
+
 def _batch_context(request):
     batch_id = request.GET.get('batch')
-    files = SourceFile.objects.select_related('academic_year', 'imported_by').all()
+    status_filter = request.GET.get('status', '').strip()
+    if status_filter not in VALID_STATUSES:
+        status_filter = ''
+
+    base_files = SourceFile.objects.select_related('academic_year', 'imported_by').all()
 
     batch_stats = None
     if batch_id:
         try:
-            files = files.filter(batch_id=uuid.UUID(batch_id))
+            base_files = base_files.filter(batch_id=uuid.UUID(batch_id))
         except (ValueError, AttributeError):
             batch_id = None
         else:
-            fresh = timezone.now() - STALE_AFTER
-            processing = files.filter(status=SourceFile.STATUS_PROCESSING)
-            waiting = files.filter(status=SourceFile.STATUS_PENDING, dry_run_report={})
+            pending_qs = base_files.filter(status=SourceFile.STATUS_PENDING)
+            ready_count = sum(1 for sf in pending_qs if _is_ready_to_confirm(request.user, sf))
             batch_stats = {
                 'batch_id': batch_id,
-                'total': files.count(),
-                'done': files.filter(status=SourceFile.STATUS_DONE).count(),
-                'pending': files.filter(status=SourceFile.STATUS_PENDING).count(),
-                'processing': processing.count(),
-                'error': files.filter(status=SourceFile.STATUS_ERROR).count(),
-                # Un fichier bloqué depuis longtemps ne doit pas maintenir l'actualisation automatique
-                'has_active': (
-                    processing.filter(updated_at__gte=fresh).exists()
-                    or waiting.filter(updated_at__gte=fresh).exists()
-                ),
+                'total': base_files.count(),
+                'done': base_files.filter(status=SourceFile.STATUS_DONE).count(),
+                'pending': pending_qs.count(),
+                'processing': base_files.filter(status=SourceFile.STATUS_PROCESSING).count(),
+                'error': base_files.filter(status=SourceFile.STATUS_ERROR).count(),
+                'ready': ready_count,
+                'has_active': _has_active_files(base_files),
             }
+
+    files = base_files.filter(status=status_filter) if status_filter else base_files
+    has_active = batch_stats['has_active'] if batch_stats else _has_active_files(base_files)
+    page_obj = paginate(request, files, IMPORTS_PAGE_SIZE)
+
+    poll_params = {}
+    if batch_id:
+        poll_params['batch'] = batch_id
+    if status_filter:
+        poll_params['status'] = status_filter
+    poll_params['page'] = page_obj.number
+
     return {
-        'files': paginate(request, files, IMPORTS_PAGE_SIZE),
+        'files': page_obj,
         'batch_stats': batch_stats,
         'batch_id': batch_id,
+        'status_filter': status_filter,
+        'has_active': has_active,
+        'poll_query': urlencode(poll_params),
         # Le partiel rechargé par HTMX est servi par une autre URL : les liens de pagination visent la vraie page
         'import_list_url': reverse('imports:import_list'),
     }
@@ -105,33 +153,69 @@ def import_list(request):
 
 @editor_required
 def import_list_rows(request):
-    """Endpoint HTMX — rafraîchissement du tableau (vue batch)."""
+    """Endpoint HTMX — rafraîchissement du tableau (vue batch ou liste globale)."""
     return render(request, 'imports/partials/import_list_rows.html', _batch_context(request))
+
+
+@editor_required
+def download_template(request):
+    """Génère à la volée un modèle Excel (.xlsx) prêt à remplir."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Palmarès'
+
+    header_fill = PatternFill(start_color='1E40AF', end_color='1E40AF', fill_type='solid')
+    header_font = Font(bold=True, color='FFFFFF', size=11)
+    ws.append(list(EXPECTED_COLUMNS))
+    for cell in ws[1]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+
+    ws.append(['KABILA JOSEPH', 78.5, '7 EB A', 'SECONDAIRE', '2024-2025'])
+    ws.append(['MUKENDI MARIE', 64, '7 EB A', 'SECONDAIRE', '2024-2025'])
+
+    widths = [28, 15, 16, 18, 16]
+    for col_letter, width in zip(('A', 'B', 'C', 'D', 'E'), widths):
+        ws.column_dimensions[col_letter].width = width
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    response = HttpResponse(
+        buf.getvalue(),
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = 'attachment; filename="modele_palmares.xlsx"'
+    return response
 
 
 @editor_required
 def import_upload(request):
     if request.method == 'POST':
         uploaded_files = request.FILES.getlist('file')
+        ajax = _is_ajax(request)
+
+        def _error(errs):
+            if ajax:
+                return JsonResponse({'ok': False, 'errors': errs[:5]}, status=400)
+            for err in errs[:5]:
+                messages.error(request, err)
+            return redirect('imports:import_upload')
 
         if not uploaded_files:
-            messages.error(request, "Aucun fichier sélectionné.")
-            return redirect('imports:import_upload')
+            return _error(["Aucun fichier sélectionné."])
 
         if len(uploaded_files) > settings.IMPORT_MAX_FILES:
-            messages.error(request, f"Maximum {settings.IMPORT_MAX_FILES} fichiers par lot.")
-            return redirect('imports:import_upload')
+            return _error([f"Maximum {settings.IMPORT_MAX_FILES} fichiers par lot."])
 
         if sum(f.size for f in uploaded_files) > settings.IMPORT_MAX_BATCH_SIZE:
-            messages.error(request, f"Lot trop volumineux (max {_megabytes(settings.IMPORT_MAX_BATCH_SIZE)} au total).")
-            return redirect('imports:import_upload')
+            return _error([f"Lot trop volumineux (max {_megabytes(settings.IMPORT_MAX_BATCH_SIZE)} au total)."])
 
         # Valider tous les fichiers avant d'en créer un seul
         errors = [err for err in map(_validate_uploaded_file, uploaded_files) if err]
         if errors:
-            for err in errors[:5]:  # afficher max 5 erreurs
-                messages.error(request, err)
-            return redirect('imports:import_upload')
+            return _error(errors)
 
         # Cas : un seul fichier → comportement classique (redirect dry-run)
         if len(uploaded_files) == 1:
@@ -142,30 +226,35 @@ def import_upload(request):
                 file=f,
             )
             if _enqueue_dry_run(source_file):
-                messages.info(request, "Fichier uploadé. Analyse en cours, patientez…")
+                messages.info(request, "Fichier envoyé. Analyse en cours, patientez…")
             else:
                 messages.error(request, UNAVAILABLE)
-            return redirect('imports:import_dry_run', pk=source_file.pk)
+            target = reverse('imports:import_dry_run', args=[source_file.pk])
+            if ajax:
+                return JsonResponse({'ok': True, 'redirect_url': target})
+            return redirect(target)
 
         # Cas : plusieurs fichiers → batch
         batch_uuid = uuid.uuid4()
         queued = 0
-        for index, f in enumerate(uploaded_files):
+        for f in uploaded_files:
             source_file = SourceFile.objects.create(
                 imported_by=request.user,
                 original_filename=f.name[:255],
                 file=f,
                 batch_id=batch_uuid,
             )
-            # Étalement des tâches : 5 s d'écart entre chaque
-            if _enqueue_dry_run(source_file, countdown=index * 5):
+            if _enqueue_dry_run(source_file, countdown=0):
                 queued += 1
 
         if queued == len(uploaded_files):
             messages.success(request, f"{queued} fichier(s) mis en file d'attente pour analyse.")
         else:
             messages.error(request, f"{len(uploaded_files) - queued} fichier(s) n'ont pas pu être mis en file : {UNAVAILABLE}")
-        return redirect(f"{reverse('imports:import_list')}?batch={batch_uuid}")
+        target = f"{reverse('imports:import_list')}?batch={batch_uuid}"
+        if ajax:
+            return JsonResponse({'ok': True, 'redirect_url': target})
+        return redirect(target)
 
     return render(request, 'imports/import_upload.html', {
         'columns': EXPECTED_COLUMNS,
@@ -173,6 +262,42 @@ def import_upload(request):
         'max_file_mb': settings.IMPORT_MAX_FILE_SIZE // (1024 * 1024),
         'max_batch_mb': settings.IMPORT_MAX_BATCH_SIZE // (1024 * 1024),
     })
+
+
+@editor_required
+@require_POST
+def import_batch_confirm(request, batch_id):
+    """Confirme en un clic tous les fichiers prêts d'un lot."""
+    pending = SourceFile.objects.filter(batch_id=batch_id, status=SourceFile.STATUS_PENDING)
+    ready = [sf for sf in pending if _is_ready_to_confirm(request.user, sf)]
+
+    if not ready:
+        messages.warning(request, "Aucun fichier prêt à être confirmé dans ce lot.")
+        return redirect(f"{reverse('imports:import_list')}?batch={batch_id}")
+
+    started = 0
+    failed = 0
+    for sf in ready:
+        claimed = SourceFile.objects.filter(pk=sf.pk, status=SourceFile.STATUS_PENDING).update(
+            status=SourceFile.STATUS_PROCESSING, updated_at=timezone.now(),
+        )
+        if not claimed:
+            continue
+        try:
+            task_import.delay(sf.pk)
+            started += 1
+        except Exception:
+            logger.exception("Impossible de mettre l'import %s en file (batch %s)", sf.pk, batch_id)
+            SourceFile.objects.filter(pk=sf.pk).update(
+                status=SourceFile.STATUS_PENDING, updated_at=timezone.now(),
+            )
+            failed += 1
+
+    if started:
+        messages.success(request, f"{started} fichier(s) lancé(s) en importation.")
+    if failed:
+        messages.error(request, f"{failed} fichier(s) n'ont pas pu être lancés : {UNAVAILABLE}")
+    return redirect(f"{reverse('imports:import_list')}?batch={batch_id}")
 
 
 @editor_required

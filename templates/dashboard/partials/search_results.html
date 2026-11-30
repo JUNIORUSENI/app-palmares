@@ -22,7 +22,7 @@
                 {{ student.full_name }}
             </span>
             <span class="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500 group-hover:bg-blue-100 group-hover:text-blue-600 transition-colors">
-                {{ student.grades.count }} résultat{{ student.grades.count|pluralize }}
+                {{ student.grade_count }} résultat{{ student.grade_count|pluralize }}
             </span>
             <svg class="h-3.5 w-3.5 shrink-0 text-slate-300 group-hover:text-blue-400 transition-colors" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
@@ -31,15 +31,13 @@
         {% endfor %}
     </div>
 
-    <!-- Footer: voir tout si plus de 8 -->
-    {% if results|length > 8 %}
+    <!-- Footer: voir tout -->
     <div class="border-t border-slate-100 px-4 py-2 bg-slate-50">
-        <a href="{% url 'academics:student_list' %}?q={{ query }}"
+        <a href="{% url 'academics:student_list' %}?q={{ query|urlencode }}"
            class="text-xs font-medium text-blue-600 hover:text-blue-700 transition-colors">
-            Voir les {{ results|length }} résultats complets →
+            Voir tous les résultats dans Élèves →
         </a>
     </div>
-    {% endif %}
 
 </div>
 

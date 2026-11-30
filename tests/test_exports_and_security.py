@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def parse_csv(response):
-    text = response.content.decode('utf-8-sig')
+    raw = response.getvalue() if getattr(response, 'streaming', False) else response.content
+    text = raw.decode('utf-8-sig')
     return list(csv.reader(io.StringIO(text), delimiter=';'))
 
 

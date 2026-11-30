@@ -12,14 +12,14 @@
 <div class="mb-6 flex items-center justify-between">
     <div>
         <h1 class="text-2xl font-bold text-slate-900">Résultats par classe</h1>
-        <p class="mt-1 text-sm text-slate-500">Sélectionnez une classe pour consulter et modifier les résultats</p>
+        <p class="mt-1 text-sm text-slate-500">Sélectionnez une classe pour consulter, filtrer et modifier les résultats</p>
     </div>
 </div>
 
 <!-- Données injectées depuis Django -->
 <script>
-    var _palmYears = {{ years_list_json|safe }};
-    var _palmData  = {{ data_json|safe }};
+    var _palmYears = {{ years_list_json }};
+    var _palmData  = {{ data_json }};
 </script>
 
 <!-- Sélecteur cascadant -->
@@ -28,7 +28,7 @@
 
         <!-- Année scolaire -->
         <div>
-            <label class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <label for="year-select" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Année scolaire
             </label>
             <select id="year-select"
@@ -39,7 +39,7 @@
 
         <!-- Section -->
         <div>
-            <label class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <label for="section-select" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Section
             </label>
             <select id="section-select"
@@ -51,7 +51,7 @@
 
         <!-- Classe -->
         <div>
-            <label class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <label for="class-select" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Classe
             </label>
             <select id="class-select"
@@ -91,13 +91,23 @@
 {% block extra_js %}
 <script>
 (function() {
-    var yearSelect    = document.getElementById('year-select');
-    var sectionSelect = document.getElementById('section-select');
-    var classSelect   = document.getElementById('class-select');
-    var emptyState    = document.getElementById('empty-state');
+    var yearSelect       = document.getElementById('year-select');
+    var sectionSelect    = document.getElementById('section-select');
+    var classSelect      = document.getElementById('class-select');
+    var emptyState       = document.getElementById('empty-state');
     var resultsContainer = document.getElementById('results-container');
 
     var selectedYearId = '';
+
+    function syncUrl() {
+        var params = new URLSearchParams();
+        if (yearSelect.value) params.set('year', yearSelect.value);
+        if (sectionSelect.value) params.set('section', sectionSelect.value);
+        if (classSelect.value) params.set('class', classSelect.value);
+        var qs = params.toString();
+        var nextUrl = window.location.pathname + (qs ? '?' + qs : '');
+        window.history.replaceState(null, '', nextUrl);
+    }
 
     // Peupler les années
     _palmYears.forEach(function(y) {
@@ -107,9 +117,8 @@
         yearSelect.appendChild(opt);
     });
 
-    function onYearChange() {
+    function onYearChange(autoSelect) {
         selectedYearId = yearSelect.value;
-        // Réinitialiser section et classe
         sectionSelect.innerHTML = '<option value="">— Sélectionner —</option>';
         classSelect.innerHTML   = '<option value="">— Sélectionner —</option>';
         sectionSelect.disabled  = true;
@@ -125,14 +134,16 @@
                 sectionSelect.appendChild(opt);
             });
             sectionSelect.disabled = false;
-            if (sections.length === 1) {
+            if (autoSelect !== false && sections.length === 1) {
                 sectionSelect.value = sections[0];
-                onSectionChange();
+                onSectionChange(true);
+                return;
             }
         }
+        syncUrl();
     }
 
-    function onSectionChange() {
+    function onSectionChange(autoSelect) {
         var selectedSection = sectionSelect.value;
         classSelect.innerHTML = '<option value="">— Sélectionner —</option>';
         classSelect.disabled  = true;
@@ -147,15 +158,18 @@
                 classSelect.appendChild(opt);
             });
             classSelect.disabled = false;
-            if (classes.length === 1) {
+            if (autoSelect !== false && classes.length === 1) {
                 classSelect.value = String(classes[0].id);
                 onClassChange();
+                return;
             }
         }
+        syncUrl();
     }
 
     function onClassChange() {
         var selectedClassId = classSelect.value;
+        syncUrl();
         if (selectedYearId && selectedClassId) {
             updateVisibility(true);
             htmx.ajax('GET',
@@ -169,17 +183,37 @@
 
     function updateVisibility(showResults) {
         if (showResults) {
-            emptyState.style.display    = 'none';
+            emptyState.style.display       = 'none';
             resultsContainer.style.display = 'block';
         } else {
-            emptyState.style.display    = 'flex';
+            emptyState.style.display       = 'flex';
             resultsContainer.style.display = 'none';
         }
     }
 
-    yearSelect.addEventListener('change', onYearChange);
-    sectionSelect.addEventListener('change', onSectionChange);
+    yearSelect.addEventListener('change', function() { onYearChange(true); });
+    sectionSelect.addEventListener('change', function() { onSectionChange(true); });
     classSelect.addEventListener('change', onClassChange);
+
+    // Pré-sélection depuis les paramètres d'URL (?year=&section=&class=)
+    var init = new URLSearchParams(window.location.search);
+    var initYear = init.get('year');
+    var initSection = init.get('section');
+    var initClass = init.get('class');
+    if (initYear && _palmData[initYear]) {
+        yearSelect.value = initYear;
+        onYearChange(false);
+        if (initSection && _palmData[initYear].sections[initSection]) {
+            sectionSelect.value = initSection;
+            onSectionChange(false);
+            if (initClass) {
+                classSelect.value = initClass;
+                if (classSelect.value === initClass) {
+                    onClassChange();
+                }
+            }
+        }
+    }
 })();
 </script>
 {% endblock extra_js %}

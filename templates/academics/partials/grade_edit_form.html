@@ -1,11 +1,11 @@
-<form hx-post="{% url 'academics:grade_edit_inline' grade.pk %}"
+{% load l10n %}<form hx-post="{% url 'academics:grade_edit_inline' grade.pk %}"
       hx-target="#grade-cell-{{ grade.pk }}"
       hx-swap="innerHTML"
       class="flex items-center gap-1.5">
     {% csrf_token %}
     <input type="number"
            name="percentage"
-           value="{% if grade.percentage is not None %}{{ grade.percentage }}{% endif %}"
+           value="{% if grade.percentage is not None %}{% localize off %}{{ grade.percentage }}{% endlocalize %}{% endif %}"
            placeholder="—"
            step="0.01"
            min="0"

@@ -4,7 +4,7 @@
 {% block content %}
 
 <!-- Page header -->
-<div class="mb-8 flex flex-wrap items-start justify-between gap-3">
+<div class="mb-6 flex flex-wrap items-start justify-between gap-3">
     <div>
         <h1 class="text-2xl font-bold text-slate-900">Importations</h1>
         <p class="mt-1 text-sm text-slate-500">
@@ -15,12 +15,45 @@
             {% endif %}
         </p>
     </div>
-    <a href="{% url 'imports:import_upload' %}"
-       class="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition-colors">
-        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-        </svg>
-        Importer des fichiers
+    <div class="flex flex-wrap items-center gap-2">
+        <a href="{% url 'imports:download_template' %}"
+           class="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 transition-colors">
+            <svg class="h-4 w-4 text-green-600" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+            Modèle Excel
+        </a>
+        <a href="{% url 'imports:import_upload' %}"
+           class="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition-colors">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+            </svg>
+            Importer des fichiers
+        </a>
+    </div>
+</div>
+
+<!-- Filtres par statut -->
+<div class="mb-5 flex flex-wrap items-center gap-2">
+    <a href="{% url 'imports:import_list' %}{% if batch_id %}?batch={{ batch_id }}{% endif %}"
+       class="rounded-full px-3 py-1 text-xs font-medium border transition-colors {% if not status_filter %}bg-slate-900 text-white border-slate-900{% else %}bg-white text-slate-600 border-slate-200 hover:bg-slate-50{% endif %}">
+        Tous
+    </a>
+    <a href="{% url 'imports:import_list' %}?{% if batch_id %}batch={{ batch_id }}&{% endif %}status=pending"
+       class="rounded-full px-3 py-1 text-xs font-medium border transition-colors {% if status_filter == 'pending' %}bg-yellow-500 text-white border-yellow-500{% else %}bg-white text-slate-600 border-slate-200 hover:bg-yellow-50 hover:text-yellow-700{% endif %}">
+        En attente
+    </a>
+    <a href="{% url 'imports:import_list' %}?{% if batch_id %}batch={{ batch_id }}&{% endif %}status=processing"
+       class="rounded-full px-3 py-1 text-xs font-medium border transition-colors {% if status_filter == 'processing' %}bg-blue-600 text-white border-blue-600{% else %}bg-white text-slate-600 border-slate-200 hover:bg-blue-50 hover:text-blue-700{% endif %}">
+        En cours
+    </a>
+    <a href="{% url 'imports:import_list' %}?{% if batch_id %}batch={{ batch_id }}&{% endif %}status=done"
+       class="rounded-full px-3 py-1 text-xs font-medium border transition-colors {% if status_filter == 'done' %}bg-green-600 text-white border-green-600{% else %}bg-white text-slate-600 border-slate-200 hover:bg-green-50 hover:text-green-700{% endif %}">
+        Terminé
+    </a>
+    <a href="{% url 'imports:import_list' %}?{% if batch_id %}batch={{ batch_id }}&{% endif %}status=error"
+       class="rounded-full px-3 py-1 text-xs font-medium border transition-colors {% if status_filter == 'error' %}bg-red-600 text-white border-red-600{% else %}bg-white text-slate-600 border-slate-200 hover:bg-red-50 hover:text-red-700{% endif %}">
+        Erreur
     </a>
 </div>
 

@@ -73,7 +73,7 @@ def test_search_ignores_case_accents_and_spacing(make_grade, as_user, reader):
     client = as_user(reader)
     for typed in ('moise', 'MOÏSE', '  mulaj   kapend ', 'Moïse'):
         assert client.get(reverse('academics:student_list'), {'q': typed}).context['total_count'] == 1, typed
-    csv_rows = client.get(reverse('exports:csv_students'), {'q': 'moise'}).content.decode('utf-8-sig').strip().splitlines()
+    csv_rows = client.get(reverse('exports:csv_students'), {'q': 'moise'}).getvalue().decode('utf-8-sig').strip().splitlines()
     assert len(csv_rows) == 2
 
 

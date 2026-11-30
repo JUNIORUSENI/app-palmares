@@ -247,6 +247,17 @@ def do_import(file_path, source_file, task=None):
     }
 
 
+def _delete_stored_file(storage, name):
+    """Supprime le fichier physique après validation de la transaction (sans faire échouer le rollback)."""
+    if not storage or not name:
+        return
+    try:
+        if storage.exists(name):
+            storage.delete(name)
+    except Exception:
+        logger.warning("Impossible de supprimer le fichier physique %s après rollback", name, exc_info=True)
+
+
 def rollback_import(source_file):
     """Annule un import : supprime les notes CRÉÉES par ce fichier et restaure les valeurs
     qu'il avait modifiées.
@@ -255,6 +266,9 @@ def rollback_import(source_file):
     que celle de l'import, non vérifiée) : on ne perd jamais le travail d'un éditeur.
     Retourne {'deleted': n, 'restored': n, 'kept': n}.
     """
+    storage = source_file.file.storage if source_file.file else None
+    file_name = source_file.file.name if source_file.file else ''
+
     with transaction.atomic():
         restored = kept = 0
         for change in source_file.changes.select_related('grade'):
@@ -269,4 +283,5 @@ def rollback_import(source_file):
         deleted = created.count()
         created.delete()
         source_file.delete()
+        transaction.on_commit(lambda: _delete_stored_file(storage, file_name))
     return {'deleted': deleted, 'restored': restored, 'kept': kept}

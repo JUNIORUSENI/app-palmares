@@ -16,7 +16,7 @@
 <div class="mb-8 flex flex-wrap items-start justify-between gap-4">
     <div>
         <h1 class="text-2xl font-bold text-slate-900">Statistiques avancées</h1>
-        <p class="mt-1 text-sm text-slate-500">Analyse complète des données — {% now "j F Y" %}</p>
+        <p class="mt-1 text-sm text-slate-500">Qualité des données, synthèse annuelle et activité — {% now "j F Y" %}</p>
     </div>
     <span class="inline-flex items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 px-3 py-1 text-xs font-semibold text-purple-700">
         <span class="h-1.5 w-1.5 rounded-full bg-purple-500"></span>
@@ -25,9 +25,60 @@
 </div>
 
 <!-- ═══════════════════════════════════════════════════════════
-     ACTIVITÉ DES UTILISATEURS
+     1. QUALITÉ & VÉRIFICATION + ACTIVITÉ DES UTILISATEURS
      ═══════════════════════════════════════════════════════════ -->
-<div class="mb-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
+<div class="mb-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
+
+    <!-- Qualité & Vérification -->
+    <div class="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden flex flex-col">
+        <div class="border-b border-slate-100 px-6 py-4 flex items-center justify-between">
+            <div>
+                <h2 class="text-sm font-semibold text-slate-900">Qualité &amp; Vérification</h2>
+                <p class="mt-0.5 text-xs text-slate-500">État de fiabilité de la base de données</p>
+            </div>
+            <a href="{% url 'academics:student_duplicates' %}"
+               class="text-xs font-semibold text-blue-600 hover:text-blue-800 transition-colors">
+                Gérer les doublons →
+            </a>
+        </div>
+        <div class="p-6 space-y-5 flex-1">
+            <!-- Avancement vérification global -->
+            <div>
+                <div class="flex items-center justify-between text-sm mb-1.5">
+                    <span class="font-medium text-slate-700">Taux global de vérification</span>
+                    <span class="font-mono font-bold text-green-700">{{ quality.verified_pct }} %</span>
+                </div>
+                <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div class="h-2.5 rounded-full bg-green-500 transition-all" style="width: {{ quality.verified_pct|floatformat:0 }}%"></div>
+                </div>
+                <p class="mt-1 text-xs text-slate-400">
+                    {{ quality.verified_grades }} résultat{{ quality.verified_grades|pluralize }} vérifié{{ quality.verified_grades|pluralize }} sur {{ quality.total_grades }}
+                </p>
+            </div>
+
+            <!-- Indicateurs qualité -->
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-3 pt-2">
+                <a href="{% url 'academics:student_duplicates' %}"
+                   class="rounded-xl border {% if quality.exact_duplicate_groups %}border-amber-200 bg-amber-50/70 hover:bg-amber-50{% else %}border-slate-200 bg-slate-50/50 hover:bg-slate-50{% endif %} p-3.5 transition-colors">
+                    <p class="text-xs font-medium text-slate-500">Doublons exacts</p>
+                    <p class="mt-1 text-xl font-bold {% if quality.exact_duplicate_groups %}text-amber-700{% else %}text-green-600{% endif %}">
+                        {{ quality.exact_duplicate_groups }}
+                    </p>
+                    <p class="text-[11px] text-slate-400">groupe{{ quality.exact_duplicate_groups|pluralize }}</p>
+                </a>
+                <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+                    <p class="text-xs font-medium text-slate-500">Non notés</p>
+                    <p class="mt-1 text-xl font-bold text-slate-800">{{ quality.ungraded_grades }}</p>
+                    <p class="text-[11px] text-slate-400">résultat{{ quality.ungraded_grades|pluralize }}</p>
+                </div>
+                <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+                    <p class="text-xs font-medium text-slate-500">Élèves sans note</p>
+                    <p class="mt-1 text-xl font-bold text-slate-800">{{ quality.students_without_grades }}</p>
+                    <p class="text-[11px] text-slate-400">profil{{ quality.students_without_grades|pluralize }}</p>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- Activité des utilisateurs -->
     <div class="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
@@ -38,7 +89,6 @@
         <div class="divide-y divide-slate-100">
             {% for ua in user_activity %}
             <div class="flex items-center gap-3 px-6 py-3.5">
-                <!-- Avatar -->
                 <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-500 text-xs font-bold text-white uppercase">
                     {{ ua.user__username|first|upper }}
                 </div>
@@ -68,7 +118,74 @@
 </div>
 
 <!-- ═══════════════════════════════════════════════════════════
-     10. IMPORTS
+     2. SYNTHÈSE PAR ANNÉE SCOLAIRE
+     ═══════════════════════════════════════════════════════════ -->
+<div class="mb-8 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+    <div class="border-b border-slate-100 px-6 py-4">
+        <h2 class="text-sm font-semibold text-slate-900">Synthèse par année scolaire</h2>
+        <p class="mt-0.5 text-xs text-slate-500">Effectifs, moyenne, taux de réussite et avancement des vérifications</p>
+    </div>
+    <div class="overflow-x-auto">
+    <table class="w-full text-sm">
+        <thead class="bg-slate-50">
+            <tr>
+                <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Année</th>
+                <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Élèves</th>
+                <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Résultats</th>
+                <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Moyenne</th>
+                <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 w-44">Réussite</th>
+                <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 w-44">Vérification</th>
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+            {% for row in year_summary %}
+            <tr class="hover:bg-slate-50/70 transition-colors">
+                <td class="px-6 py-3.5 font-semibold">
+                    <a href="{% url 'dashboard:year_dashboard' row.year.pk %}" class="text-slate-900 hover:text-blue-600">
+                        {{ row.year.label }}
+                    </a>
+                </td>
+                <td class="px-6 py-3.5 text-slate-600">{{ row.student_count }}</td>
+                <td class="px-6 py-3.5 text-slate-600">{{ row.grade_count }}</td>
+                <td class="px-6 py-3.5 font-mono text-slate-800">
+                    {% if row.avg_pct is not None %}{{ row.avg_pct|floatformat:1 }}%{% else %}<span class="text-slate-400">—</span>{% endif %}
+                </td>
+                <td class="px-6 py-3.5">
+                    {% if row.pass_rate is not None %}
+                    <div class="flex items-center gap-2">
+                        <span class="font-mono text-xs font-semibold w-11 shrink-0 {% if row.pass_rate >= 70 %}text-green-700{% elif row.pass_rate >= 50 %}text-yellow-700{% else %}text-red-700{% endif %}">
+                            {{ row.pass_rate }}%
+                        </span>
+                        <div class="flex-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                            <div class="h-1.5 rounded-full {% if row.pass_rate >= 70 %}bg-green-500{% elif row.pass_rate >= 50 %}bg-yellow-500{% else %}bg-red-500{% endif %}"
+                                 style="width: {{ row.pass_rate|floatformat:0 }}%"></div>
+                        </div>
+                    </div>
+                    {% else %}
+                    <span class="text-slate-400">—</span>
+                    {% endif %}
+                </td>
+                <td class="px-6 py-3.5">
+                    <div class="flex items-center gap-2">
+                        <span class="font-mono text-xs font-medium text-slate-700 w-11 shrink-0">{{ row.verified_pct }}%</span>
+                        <div class="flex-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                            <div class="h-1.5 rounded-full bg-blue-500" style="width: {{ row.verified_pct|floatformat:0 }}%"></div>
+                        </div>
+                    </div>
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="6" class="px-6 py-10 text-center text-sm text-slate-400">Aucune année scolaire enregistrée.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     3. IMPORTS
      ═══════════════════════════════════════════════════════════ -->
 <div class="mb-8 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
     <div class="border-b border-slate-100 px-6 py-4">
@@ -149,7 +266,7 @@
             {% endfor %}
         </tbody>
     </table>
-    </div><!-- /overflow-x-auto imports -->
+    </div>
 </div>
 
 {% endblock %}

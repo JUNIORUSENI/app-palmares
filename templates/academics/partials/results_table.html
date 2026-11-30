@@ -4,7 +4,35 @@
         <h2 class="text-base font-semibold text-slate-900">{{ classroom.name }}</h2>
         <p class="text-xs text-slate-500">{{ classroom.section }} — {{ year }}</p>
     </div>
-    <!-- Statistiques rapides -->
+
+    <!-- Actions rapides + Exports -->
+    <div class="flex flex-wrap items-center gap-2">
+        <a href="{% url 'exports:pdf_palmares' year.pk classroom.pk %}"
+           class="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors">
+            Exporter PDF
+        </a>
+        <a href="{% url 'exports:csv_palmares' year.pk classroom.pk %}"
+           class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors">
+            Exporter CSV
+        </a>
+        {% if user.is_editor and stats.unverified %}
+        <button type="button"
+                hx-post="{% url 'academics:results_verify_all' year.pk classroom.pk %}"
+                hx-target="#results-container"
+                hx-swap="innerHTML"
+                hx-confirm="Marquer les {{ stats.unverified }} résultat(s) non vérifié(s) de {{ classroom.name }} ({{ year }}) comme vérifiés ?"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-green-700 transition-colors">
+            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+            </svg>
+            Tout vérifier ({{ stats.unverified }})
+        </button>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Statistiques rapides + Filtres -->
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
     <div class="flex flex-wrap items-center gap-2">
         <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 shadow-sm">
             <span class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>
@@ -28,109 +56,30 @@
         </span>
         {% endif %}
     </div>
+
+    <!-- Filtres rapides HTMX -->
+    <form hx-get="{% url 'academics:results_table' year.pk classroom.pk %}"
+          hx-target="#results-container"
+          hx-swap="innerHTML"
+          hx-trigger="change, submit, input delay:300ms from:input[name=q]"
+          class="flex flex-wrap items-center gap-2">
+        <input type="search"
+               name="q"
+               value="{{ query }}"
+               placeholder="Filtrer un élève…"
+               class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
+        <select name="status"
+                class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
+            <option value="" {% if not status_filter %}selected{% endif %}>Tous statuts</option>
+            <option value="passed" {% if status_filter == 'passed' %}selected{% endif %}>Admis</option>
+            <option value="failed" {% if status_filter == 'failed' %}selected{% endif %}>Ajournés</option>
+            <option value="ungraded" {% if status_filter == 'ungraded' %}selected{% endif %}>Non notés</option>
+            <option value="unverified" {% if status_filter == 'unverified' %}selected{% endif %}>À vérifier</option>
+        </select>
+    </form>
 </div>
 
-<!-- Tableau des résultats -->
-<div class="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-    <div class="overflow-x-auto">
-    <table class="w-full text-sm">
-        <thead class="bg-slate-50 border-b border-slate-100">
-            <tr>
-                <th class="w-12 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">#</th>
-                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Nom complet</th>
-                <th class="w-56 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Pourcentage
-                    <span class="ml-1 font-normal normal-case text-slate-400">(cliquer pour modifier)</span>
-                </th>
-                <th class="w-28 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Statut</th>
-                <th class="w-32 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Vérifié</th>
-                <th class="w-12 px-4 py-3"></th>
-            </tr>
-        </thead>
-        <tbody class="divide-y divide-slate-100">
-            {% for rank, grade in rows %}
-            <tr id="grade-row-{{ grade.pk }}" class="hover:bg-slate-50/60 transition-colors">
-
-                <!-- Rang -->
-                <td class="px-4 py-3 text-xs text-slate-400 font-medium">{{ rank|default_if_none:"—" }}</td>
-
-                <!-- Nom (lien vers le détail) -->
-                <td class="px-4 py-3">
-                    <a href="{% url 'academics:student_detail' grade.student.pk %}"
-                       class="font-medium text-slate-900 hover:text-blue-600 transition-colors">
-                        {{ grade.student.full_name }}
-                    </a>
-                </td>
-
-                <!-- Pourcentage — édition inline HTMX -->
-                <td class="px-4 py-3" id="grade-cell-{{ grade.pk }}">
-                    {% include "academics/partials/grade_cell.html" %}
-                </td>
-
-                <!-- Statut -->
-                <td class="px-4 py-3">
-                    {% if grade.percentage is None %}
-                    <span class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500">
-                        <span class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>
-                        Non noté
-                    </span>
-                    {% elif grade.percentage >= 50 %}
-                    <span class="inline-flex items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2.5 py-0.5 text-xs font-medium text-green-700">
-                        <span class="h-1.5 w-1.5 rounded-full bg-green-500"></span>
-                        Admis
-                    </span>
-                    {% else %}
-                    <span class="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700">
-                        <span class="h-1.5 w-1.5 rounded-full bg-red-500"></span>
-                        Ajourné
-                    </span>
-                    {% endif %}
-                </td>
-
-                <!-- Badge vérification — HTMX toggle -->
-                <td class="px-4 py-3">
-                    <span id="verify-badge-{{ grade.pk }}">
-                        {% include "academics/partials/verify_badge.html" %}
-                    </span>
-                </td>
-
-                <!-- Supprimer -->
-                <td class="px-4 py-3">
-                    <button id="delete-btn-{{ grade.pk }}"
-                            onclick="showDeleteConfirm({{ grade.pk }})"
-                            style="display:flex"
-                            class="h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors"
-                            title="Supprimer ce résultat">
-                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
-                        </svg>
-                    </button>
-                    <div id="delete-confirm-{{ grade.pk }}" style="display:none" class="items-center gap-1">
-                        <button hx-delete="{% url 'academics:grade_delete' grade.pk %}"
-                                hx-target="#grade-row-{{ grade.pk }}"
-                                hx-swap="outerHTML"
-                                hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
-                                class="rounded bg-red-600 px-2 py-1 text-xs font-medium text-white hover:bg-red-700 transition-colors">
-                            Oui
-                        </button>
-                        <button onclick="hideDeleteConfirm({{ grade.pk }})"
-                                class="rounded bg-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-300 transition-colors">
-                            Non
-                        </button>
-                    </div>
-                </td>
-
-            </tr>
-            {% empty %}
-            <tr>
-                <td colspan="6" class="px-4 py-12 text-center text-sm text-slate-400">
-                    Aucun résultat pour cette classe et cette année.
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    </div>
-</div>
+<!-- Tableau unifié -->
+{% include "academics/partials/palmares_table_body.html" with show_actions=True %}
 
 {% include "components/pagination.html" with page_obj=rows label="résultat" hx_target="#results-container" %}

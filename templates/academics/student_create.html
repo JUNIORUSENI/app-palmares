@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Nouvel élève — Palmarès{% endblock %}
+
+{% block content %}
+
+<!-- Breadcrumb -->
+<nav class="mb-6 flex items-center gap-2 text-sm text-slate-500">
+    <a href="{% url 'academics:student_list' %}" class="hover:text-slate-700 transition-colors">Élèves</a>
+    <svg class="h-4 w-4 shrink-0 text-slate-300" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+    </svg>
+    <span class="font-medium text-slate-900">Nouvel élève</span>
+</nav>
+
+<div class="mx-auto max-w-lg space-y-6">
+    <div>
+        <h1 class="text-2xl font-bold text-slate-900">Créer un élève</h1>
+        <p class="mt-1 text-sm text-slate-500">Le nom sera automatiquement normalisé en majuscules.</p>
+    </div>
+
+    <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        {% if error %}
+        <div class="mb-5 rounded-lg border {% if existing_duplicate %}border-amber-200 bg-amber-50 text-amber-900{% else %}border-red-200 bg-red-50 text-red-700{% endif %} px-4 py-3 text-sm">
+            <p class="font-medium">{{ error }}</p>
+            {% if existing_duplicate %}
+            <p class="mt-1.5 text-xs">
+                <a href="{% url 'academics:student_detail' existing_duplicate.pk %}" class="font-semibold underline hover:text-blue-700">
+                    Consulter la fiche existante de {{ existing_duplicate.full_name }} →
+                </a>
+            </p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <form method="post" class="space-y-5">
+            {% csrf_token %}
+            <div>
+                <label for="id_full_name" class="mb-1.5 block text-sm font-medium text-slate-700">
+                    Nom complet
+                </label>
+                <input type="text"
+                       id="id_full_name"
+                       name="full_name"
+                       value="{{ full_name }}"
+                       placeholder="Ex. : KABILA JOSEPH"
+                       required
+                       autofocus
+                       class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20">
+            </div>
+
+            {% if existing_duplicate %}
+            <label class="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/50 p-3 text-xs text-amber-900 cursor-pointer">
+                <input type="checkbox" name="confirm_duplicate" value="1" class="mt-0.5 h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500">
+                <span>Je confirme vouloir créer un profil distinct malgré cet homonyme.</span>
+            </label>
+            {% endif %}
+
+            <div class="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+                <a href="{% url 'academics:student_list' %}"
+                   class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+                    Annuler
+                </a>
+                <button type="submit"
+                        class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition-colors">
+                    Créer l'élève
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -3,6 +3,8 @@ import json
 import re
 import unicodedata
 
+from django.utils.safestring import mark_safe
+
 _WHITESPACE = re.compile(r'\s+')
 # Caractères de contrôle (NUL fait échouer PostgreSQL), tabulations et sauts de ligne exclus
 _CONTROL_CHARS = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
@@ -54,8 +56,8 @@ def csv_safe(value):
 
 def safe_json(data):
     """json.dumps avec échappement des caractères HTML dangereux (<, >, &).
-    Indispensable pour injecter du JSON directement dans une balise <script>."""
-    return (
+    Retourne une SafeString prête à être injectée dans une balise <script>."""
+    return mark_safe(
         json.dumps(data)
         .replace('<', r'\u003c')
         .replace('>', r'\u003e')

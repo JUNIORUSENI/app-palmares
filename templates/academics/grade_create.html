@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Ajouter un résultat — {{ student.full_name }} — Palmarès{% endblock %}
+
+{% block content %}
+
+<!-- Breadcrumb -->
+<nav class="mb-6 flex items-center gap-2 text-sm text-slate-500">
+    <a href="{% url 'academics:student_list' %}" class="hover:text-slate-700 transition-colors">Élèves</a>
+    <svg class="h-4 w-4 shrink-0 text-slate-300" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+    </svg>
+    <a href="{% url 'academics:student_detail' student.pk %}" class="hover:text-slate-700 transition-colors truncate">{{ student.full_name }}</a>
+    <svg class="h-4 w-4 shrink-0 text-slate-300" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+    </svg>
+    <span class="font-medium text-slate-900">Ajouter un résultat</span>
+</nav>
+
+<div class="mx-auto max-w-xl space-y-6">
+    <div>
+        <h1 class="text-2xl font-bold text-slate-900">Ajouter un résultat</h1>
+        <p class="mt-1 text-sm text-slate-500">Élève : <strong>{{ student.full_name }}</strong></p>
+    </div>
+
+    <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        {% if error %}
+        <div class="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            {{ error }}
+        </div>
+        {% endif %}
+
+        <form method="post" class="space-y-5">
+            {% csrf_token %}
+
+            <!-- Année scolaire -->
+            <div class="space-y-2">
+                <label for="id_academic_year" class="block text-sm font-medium text-slate-700">Année scolaire</label>
+                <select id="id_academic_year" name="academic_year"
+                        class="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
+                    <option value="">— Choisir une année existante —</option>
+                    {% for y in years %}
+                    <option value="{{ y.pk }}" {% if form_data.academic_year == y.pk|stringformat:"d" %}selected{% endif %}>{{ y.label }}</option>
+                    {% endfor %}
+                </select>
+                <input type="text"
+                       name="new_year_label"
+                       value="{{ form_data.new_year_label|default:'' }}"
+                       placeholder="Ou saisir une nouvelle année (ex. : 2025-2026)"
+                       class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none">
+            </div>
+
+            <!-- Classe -->
+            <div class="space-y-2">
+                <label for="id_classroom" class="block text-sm font-medium text-slate-700">Classe</label>
+                <select id="id_classroom" name="classroom"
+                        class="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
+                    <option value="">— Choisir une classe existante —</option>
+                    {% for c in classrooms %}
+                    <option value="{{ c.pk }}" {% if form_data.classroom == c.pk|stringformat:"d" %}selected{% endif %}>{{ c.name }}{% if c.section %} ({{ c.section }}){% endif %}</option>
+                    {% endfor %}
+                </select>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input type="text"
+                           name="new_classroom_name"
+                           value="{{ form_data.new_classroom_name|default:'' }}"
+                           placeholder="Ou nouvelle classe (ex. : 7 EB A)"
+                           class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none">
+                    <input type="text"
+                           name="new_classroom_section"
+                           value="{{ form_data.new_classroom_section|default:'' }}"
+                           placeholder="Section (ex. : SECONDAIRE)"
+                           class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none">
+                </div>
+            </div>
+
+            <!-- Pourcentage -->
+            <div>
+                <label for="id_percentage" class="mb-1.5 block text-sm font-medium text-slate-700">
+                    Pourcentage <span class="font-normal text-slate-400">(facultatif, 0 à 100)</span>
+                </label>
+                <input type="text"
+                       id="id_percentage"
+                       name="percentage"
+                       value="{{ form_data.percentage|default:'' }}"
+                       placeholder="Ex. : 72,5 ou laisser vide si non noté"
+                       class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20">
+            </div>
+
+            <div class="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+                <a href="{% url 'academics:student_detail' student.pk %}"
+                   class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+                    Annuler
+                </a>
+                <button type="submit"
+                        class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition-colors">
+                    Enregistrer le résultat
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
