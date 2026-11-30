@@ -36,7 +36,7 @@ def _parse_csv(response):
 
 def test_damm_detects_all_single_digit_and_adjacent_transposition_errors():
     mat = format_matricule(2024, 42)
-    assert mat.startswith('2024-00042-')
+    assert mat.startswith('2024-0042-')
     assert is_valid_matricule(mat)
     digits = mat.replace('-', '')
 
@@ -63,17 +63,33 @@ def test_normalize_and_looks_like_matricule():
     assert looks_like_matricule(compact)
     assert is_valid_matricule(compact)
     assert not looks_like_matricule('KABONGO JEAN')
-    assert not is_valid_matricule('1800-00001-' + damm_check_digit('180000001'))
+    assert not is_valid_matricule('1800-0001-' + damm_check_digit('18000001'))
 
 
 def test_allocate_matricule_is_sequential_per_cohort_year():
     m1 = allocate_matricule(2024)
     m2 = allocate_matricule(2024)
     m_old = allocate_matricule(1967)
-    assert m1.startswith('2024-00001-')
-    assert m2.startswith('2024-00002-')
-    assert m_old.startswith('1967-00001-')
+    assert m1.startswith('2024-0001-')
+    assert m2.startswith('2024-0002-')
+    assert m_old.startswith('1967-0001-')
     assert all(is_valid_matricule(m) for m in (m1, m2, m_old))
+
+
+def test_migration_0010_reformats_5digit_matricules_to_4digits():
+    import importlib
+    from django.apps import apps as django_apps
+
+    mig = importlib.import_module('apps.academics.migrations.0010_reformat_matricules_4digits')
+    s = Student.objects.create(full_name='TEST REFORMAT')
+    old_5 = '2024-00007-' + damm_check_digit('202400007')
+    Student.objects.filter(pk=s.pk).update(matricule=old_5)
+
+    mig.reformat_to_4digits(django_apps, None)
+    s.refresh_from_db()
+    assert s.matricule == format_matricule(2024, 7)
+    assert s.matricule.startswith('2024-0007-')
+    assert is_valid_matricule(s.matricule)
 
 
 def test_student_save_auto_assigns_immutable_matricule_and_phonetic_key():
@@ -197,8 +213,8 @@ def test_import_with_optional_matricule_column_handles_valid_redirected_and_inva
     old_mat = s_old.matricule
     merge_students(s_old, s_new, user=editor)
 
-    bad_mat = '2024-00001-9' if not is_valid_matricule('2024-00001-9') else '2024-00001-8'
-    unknown_mat = format_matricule(2030, 99999)
+    bad_mat = '2024-0001-9' if not is_valid_matricule('2024-0001-9') else '2024-0001-8'
+    unknown_mat = format_matricule(2030, 9999)
 
     path = make_xlsx(
         [
@@ -356,7 +372,7 @@ def test_student_url_by_matricule_renders_redirects_and_404(make_grade, as_user,
     assert res_compact.url == target.get_absolute_url()
 
     # 4. Matricule inexistant → 404
-    unknown = format_matricule(2031, 99999)
+    unknown = format_matricule(2031, 9999)
     assert client.get(reverse('academics:student_by_matricule', args=[unknown])).status_code == 404
 
     # 5. Le palmarès de classe affiche le matricule et pointe vers l'URL canonique

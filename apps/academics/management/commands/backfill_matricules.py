@@ -12,7 +12,7 @@ from apps.core.text import phonetic_key
 
 class Command(BaseCommand):
     help = (
-        "Attribue les matricules (YYYY-NNNNN-C) aux élèves qui n'en ont pas encore, "
+        "Attribue les matricules (YYYY-NNNN-C) aux élèves qui n'en ont pas encore, "
         "et recalcule les clés phonétiques et niveaux canoniques (0..12)."
     )
 

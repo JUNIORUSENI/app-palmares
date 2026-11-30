@@ -152,7 +152,7 @@ def validate_row(cells, fraction_scaled=False):
         matricule = normalize_matricule(matricule_raw)
         if not is_valid_matricule(matricule):
             errors.append(
-                f"Matricule invalide ({matricule_raw!r}) — format attendu YYYY-NNNNN-C avec chiffre de contrôle valide"
+                f"Matricule invalide ({matricule_raw!r}) — format attendu YYYY-NNNN-C avec chiffre de contrôle valide"
             )
 
     cleaned.update(

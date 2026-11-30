@@ -1,4 +1,4 @@
-"""Génération, formatage et validation des matricules uniques (format YYYY-NNNNN-C, algorithme de Damm)."""
+"""Génération, formatage et validation des matricules uniques (format YYYY-NNNN-C, algorithme de Damm)."""
 import re
 
 from django.db import IntegrityError, transaction
@@ -19,8 +19,8 @@ _DAMM_TABLE = (
     (2, 5, 8, 1, 4, 3, 6, 7, 9, 0),
 )
 
-_MATRICULE_RE = re.compile(r'^(\d{4})-(\d{5,})-(\d)$')
-_DIGITS_ONLY_RE = re.compile(r'^\d{10,}$')
+_MATRICULE_RE = re.compile(r'^(\d{4})-(\d{4,})-(\d)$')
+_DIGITS_ONLY_RE = re.compile(r'^\d{9,}$')
 _SEPARATORS_RE = re.compile(r'[\s\-_/]+')
 
 MIN_COHORT_YEAR = 1900
@@ -48,21 +48,21 @@ def damm_validate(digits_with_check: str) -> bool:
 
 
 def format_matricule(cohort_year: int, sequence_number: int) -> str:
-    """Formate un matricule complet YYYY-NNNNN-C avec son chiffre de contrôle Damm."""
+    """Formate un matricule complet YYYY-NNNN-C avec son chiffre de contrôle Damm."""
     if not (MIN_COHORT_YEAR <= int(cohort_year) <= MAX_COHORT_YEAR):
         raise ValueError(f"Année de cohorte hors limites : {cohort_year!r}")
     if int(sequence_number) < 1:
         raise ValueError(f"Numéro de séquence invalide : {sequence_number!r}")
     year_part = f"{int(cohort_year):04d}"
-    seq_part = f"{int(sequence_number):05d}"
+    seq_part = f"{int(sequence_number):04d}"
     check = damm_check_digit(year_part + seq_part)
     return f"{year_part}-{seq_part}-{check}"
 
 
 def normalize_matricule(raw) -> str:
-    """Nettoie une saisie de matricule et la reformate en YYYY-NNNNN-C si reconnaissable.
+    """Nettoie une saisie de matricule et la reformate en YYYY-NNNN-C si reconnaissable.
 
-    Accepte « 2024-00042-7 », « 2024 00042 7 » ou « 2024000427 ».
+    Accepte « 2024-0042-7 », « 2024 0042 7 » ou « 202400427 ».
     Retourne une chaîne vide si l'entrée est vide ; retourne la chaîne nettoyée si non reconnue.
     """
     if raw is None:
