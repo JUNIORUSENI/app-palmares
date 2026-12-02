@@ -21,6 +21,7 @@ from .matricule import looks_like_matricule
 from .models import AcademicYear, ClassRoom, GradeRecord, IdentityReview, Student, StudentAlias
 from .services import (
     PASS_MARK, MergeError, class_grades, count_duplicates_attention,
+    count_exact_duplicate_groups, count_pending_identity_reviews,
     exact_duplicate_groups, filter_ranked_rows, grade_summary, merge_students,
     pending_identity_reviews, preview_student_merge, ranked_grades,
     reject_identity_review, resolve_student_by_matricule, search_students,
@@ -79,6 +80,7 @@ def _similar_candidates(student, limit=10):
     return (
         Student.objects
         .exclude(pk=student.pk)
+        .filter(full_name__trigram_similar=student.full_name)
         .annotate(similarity=TrigramSimilarity('full_name', student.full_name))
         .filter(similarity__gt=0.3)
         .annotate(grade_count=Count('grades'))
@@ -90,10 +92,23 @@ def _similar_candidates(student, limit=10):
 def student_list(request):
     query = request.GET.get('q', '').strip()
 
-    students = Student.objects.annotate(grade_count=Count('grades'))
-    students = search_students(students, query)
-
+    # On pagine d'abord les élèves, puis on charge grade_count uniquement pour les 30 affichés
+    # (évite un GROUP BY sur 65 000+ élèves × 155 000 résultats à chaque page).
+    students = search_students(Student.objects.all(), query)
     page_obj = paginate(request, students, PAGE_SIZE)
+
+    page_students = list(page_obj.object_list)
+    if page_students:
+        counts = dict(
+            GradeRecord.objects
+            .filter(student_id__in=[s.pk for s in page_students])
+            .values('student_id')
+            .annotate(n=Count('id'))
+            .values_list('student_id', 'n')
+        )
+        for s in page_students:
+            s.grade_count = counts.get(s.pk, 0)
+        page_obj.object_list = page_students
 
     ctx = {
         'page_obj': page_obj,
@@ -749,13 +764,17 @@ def student_merge_search(request):
 
 @editor_required
 def student_duplicates(request):
-    """File d'appariement (zone grise), doublons exacts (même name_key) et paires similaires (pg_trgm)."""
+    """File d'appariement (zone grise), doublons exacts (même name_key) et paires similaires."""
     pending_reviews = pending_identity_reviews(limit=50)
+    pending_reviews_total = count_pending_identity_reviews()
     exact_groups = exact_duplicate_groups(limit=50)
+    exact_groups_total = count_exact_duplicate_groups()
     similar_pairs = similar_student_pairs(min_similarity=0.55, limit=30)
     return render(request, 'academics/student_duplicates.html', {
         'pending_reviews': pending_reviews,
+        'pending_reviews_total': pending_reviews_total,
         'exact_groups': exact_groups,
+        'exact_groups_total': exact_groups_total,
         'similar_pairs': similar_pairs,
     })
 

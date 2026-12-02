@@ -170,9 +170,12 @@ def search_students(queryset, query, fuzzy_threshold=0.25):
     if exact.exists() or len(key) < 3:
         return exact
 
-    # 3. Repli flou pg_trgm pour les fautes de frappe
+    # 3. Repli flou pg_trgm pour les fautes de frappe (index GIN activé si seuil >= 0.3)
+    fuzzy_qs = queryset
+    if fuzzy_threshold >= 0.3:
+        fuzzy_qs = fuzzy_qs.filter(full_name__trigram_similar=key)
     return (
-        queryset
+        fuzzy_qs
         .annotate(similarity=TrigramSimilarity('full_name', key))
         .filter(similarity__gt=fuzzy_threshold)
         .order_by('-similarity', 'full_name')
@@ -258,14 +261,43 @@ def exact_duplicate_groups(limit=50):
     return [{'name_key': k, 'students': grouped.get(k, [])} for k in keys if len(grouped.get(k, [])) > 1]
 
 
+# Seuil au-delà duquel un auto-join trigramme O(N²) sur tous les élèves devient trop coûteux :
+# on bascule alors sur l'index B-tree `phonetic_key` (~100 ms sur 65 000 élèves au lieu de >60 s).
+_TRGM_SELF_JOIN_MAX_STUDENTS = 5_000
+
+
 def similar_student_pairs(min_similarity=0.55, limit=30):
-    """Retourne les paires d'élèves aux noms très proches (pg_trgm) mais `name_key` différentes,
-    en excluant les paires déjà marquées distinctes (IdentityReview rejeté)."""
+    """Retourne les paires d'élèves aux noms très proches mais `name_key` différentes,
+    en excluant les paires déjà marquées distinctes (IdentityReview rejeté ou en attente)."""
     table = Student._meta.db_table
     review_table = IdentityReview._meta.db_table
-    with connection.cursor() as cursor:
-        cursor.execute(
-            f"""
+    use_phonetic_index = Student.objects.count() > _TRGM_SELF_JOIN_MAX_STUDENTS
+
+    if use_phonetic_index:
+        sql = f"""
+            SELECT a.id, b.id, similarity(a.full_name, b.full_name) AS sim
+            FROM {table} a
+            JOIN {table} b
+              ON a.phonetic_key = b.phonetic_key
+             AND a.phonetic_key <> ''
+             AND a.id < b.id
+             AND a.name_key <> b.name_key
+            LEFT JOIN {review_table} r
+              ON r.student_low_id = a.id
+             AND r.student_high_id = b.id
+            WHERE similarity(a.full_name, b.full_name) >= %s
+              AND (r.id IS NULL OR r.status NOT IN (%s, %s))
+            ORDER BY sim DESC, a.full_name ASC
+            LIMIT %s
+        """
+        with connection.cursor() as cursor:
+            cursor.execute(
+                sql,
+                [min_similarity, IdentityReview.STATUS_REJECTED, IdentityReview.STATUS_PENDING, limit],
+            )
+            raw_pairs = cursor.fetchall()
+    else:
+        sql = f"""
             SELECT a.id, b.id, similarity(a.full_name, b.full_name) AS sim
             FROM {table} a
             JOIN {table} b
@@ -281,10 +313,16 @@ def similar_student_pairs(min_similarity=0.55, limit=30):
               AND (r.id IS NULL OR r.status NOT IN (%s, %s))
             ORDER BY sim DESC, a.full_name ASC
             LIMIT %s
-            """,
-            [min_similarity, IdentityReview.STATUS_REJECTED, IdentityReview.STATUS_PENDING, limit],
-        )
-        raw_pairs = cursor.fetchall()
+        """
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                if connection.vendor == 'postgresql':
+                    cursor.execute("SET LOCAL pg_trgm.similarity_threshold = %s", [float(min_similarity)])
+                cursor.execute(
+                    sql,
+                    [min_similarity, IdentityReview.STATUS_REJECTED, IdentityReview.STATUS_PENDING, limit],
+                )
+                raw_pairs = cursor.fetchall()
 
     if not raw_pairs:
         return []

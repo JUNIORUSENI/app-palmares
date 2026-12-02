@@ -36,7 +36,7 @@
             <h2 class="text-sm font-semibold text-slate-900">
                 Appariements à vérifier (zone grise)
                 <span class="ml-2 inline-flex items-center rounded-full {% if pending_reviews %}bg-indigo-100 text-indigo-800{% else %}bg-green-100 text-green-700{% endif %} px-2.5 py-0.5 text-xs font-medium">
-                    {{ pending_reviews|length }} cas
+                    {% if pending_reviews_total > pending_reviews|length %}{{ pending_reviews|length }} / {{ pending_reviews_total }} cas{% else %}{{ pending_reviews|length }} cas{% endif %}
                 </span>
             </h2>
             <p class="mt-0.5 text-xs text-slate-500">
@@ -113,7 +113,7 @@
             <h2 class="text-sm font-semibold text-slate-900">
                 Doublons exacts (même nom normalisé)
                 <span class="ml-2 inline-flex items-center rounded-full {% if exact_groups %}bg-amber-100 text-amber-800{% else %}bg-green-100 text-green-700{% endif %} px-2.5 py-0.5 text-xs font-medium">
-                    {{ exact_groups|length }} groupe{{ exact_groups|length|pluralize }}
+                    {% if exact_groups_total > exact_groups|length %}{{ exact_groups|length }} / {{ exact_groups_total }} groupes{% else %}{{ exact_groups|length }} groupe{{ exact_groups|length|pluralize }}{% endif %}
                 </span>
             </h2>
             <p class="mt-0.5 text-xs text-slate-400">Élèves ayant exactement le même nom (hors accents, casse, espaces ou tirets). Peut inclure de vrais homonymes.</p>

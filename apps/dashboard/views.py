@@ -127,7 +127,7 @@ def admin_stats(request):
         'verified_grades': verified_grades,
         'verified_pct': round(verified_grades / total_grades * 100, 1) if total_grades else 0,
         'ungraded_grades': grade_totals['ungraded'],
-        'students_without_grades': Student.objects.annotate(gc=Count('grades')).filter(gc=0).count(),
+        'students_without_grades': Student.objects.filter(grades__isnull=True).count(),
         'exact_duplicate_groups': count_exact_duplicate_groups(),
     }
 
