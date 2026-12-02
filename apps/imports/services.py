@@ -203,6 +203,7 @@ class _IdentityLookup:
             return []
         ids = list(
             Student.objects
+            .filter(full_name__trigram_similar=r_key)
             .annotate(sim=TrigramSimilarity('full_name', r_key))
             .filter(sim__gte=0.55)
             .order_by('-sim', 'pk')
@@ -488,6 +489,8 @@ def do_import(file_path, source_file, task=None):
     with transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(%s)", [IMPORT_LOCK_ID])
+            if connection.vendor == 'postgresql':
+                cursor.execute("SET LOCAL pg_trgm.similarity_threshold = 0.55")
 
         lookup = _IdentityLookup(prepared.rows, create=True, source_file=source_file)
         for index, (location, cleaned) in enumerate(prepared.rows, start=1):
